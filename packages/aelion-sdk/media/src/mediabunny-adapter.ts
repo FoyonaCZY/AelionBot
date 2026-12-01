@@ -485,6 +485,16 @@ function assertAudioDecodeRange(startUs: number, durationUs: number): void {
   }
 }
 
+/**
+ * How long before a requested range decoding starts. AAC, MP3, Vorbis and Opus build the start of each frame from
+ * the frame before it, so a decoder that starts on the requested frame gets that frame wrong. Playback and export
+ * decode one window at a time with a fresh decoder, and without this lead-in every window began with a ~20 ms click
+ * (AAC) or gap (MP3). The
+ * lead-in covers two AAC frames even at 11 kHz, and Opus's recommended 80 ms pre-roll. Its samples are decoded and
+ * dropped.
+ */
+const AUDIO_DECODE_PREROLL_US = 200_000;
+
 async function readPcmFromSink(
   sink: AudioSampleSink,
   sampleRate: number,
@@ -497,7 +507,8 @@ async function readPcmFromSink(
   const frameCount = Math.ceil((durationUs * sampleRate) / MICROSECONDS_PER_SECOND);
   const output = new Float32Array(frameCount * channelCount);
   const endUs = startUs + durationUs;
-  for await (const sample of sink.samples(startUs / MICROSECONDS_PER_SECOND, endUs / MICROSECONDS_PER_SECOND)) {
+  const decodeStartUs = Math.max(0, startUs - AUDIO_DECODE_PREROLL_US);
+  for await (const sample of sink.samples(decodeStartUs / MICROSECONDS_PER_SECOND, endUs / MICROSECONDS_PER_SECOND)) {
     throwIfAborted(signal, 'audio PCM decode');
     try {
       const sampleStartFrame = Math.round(
