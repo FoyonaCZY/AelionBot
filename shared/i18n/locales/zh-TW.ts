@@ -4069,6 +4069,10 @@ export const zhTW: Record<string, string> = {
   // Browser extension
   '已连接 · 插件 {version}': '已連線 · 擴充功能 {version}',
   '已连接 {name}': '已連線 {name}',
+  '插件比 AelionBot 旧，部分功能用不了，请按说明更新插件。':
+    '擴充功能比 AelionBot 舊，部分功能無法使用，請按說明更新擴充功能。',
+  更新插件: '更新擴充功能',
+  '把本机文件上传到 {site}': '把本機檔案上傳到 {site}',
   '在 {site} 上用浏览器完成当前任务': '在 {site} 上用瀏覽器完成目前任務',
   '最后连接 {time}': '最後連線 {time}',
   安装浏览器插件: '安裝瀏覽器擴充功能',

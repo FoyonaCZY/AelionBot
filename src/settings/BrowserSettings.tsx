@@ -159,7 +159,17 @@ export function BrowserSettings({
                           ? t('最后连接 {time}', { time: new Date(browser.lastSeenAt).toLocaleString() })
                           : t('未连接')}
                     </small>
+                    {browser.outdated && (
+                      <small className="browser-outdated">
+                        {t('插件比 AelionBot 旧，部分功能用不了，请按说明更新插件。')}
+                      </small>
+                    )}
                   </div>
+                  {browser.outdated && (
+                    <button type="button" className="text-button" onClick={guide}>
+                      {t('更新插件')}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="text-button"

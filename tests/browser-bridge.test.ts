@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
 import WebSocket from 'ws';
 import { settle, until } from './helpers';
-import { BrowserBridge } from '../electron/core/browser/browser-bridge';
+import { BrowserBridge, olderVersion } from '../electron/core/browser/browser-bridge';
 import {
   BROWSER_BRIDGE_PATH,
   BROWSER_EXTENSION_IDS,
@@ -89,8 +89,14 @@ test('a new browser waits for the user, then connects with its token from then o
   assert.ok(!JSON.stringify(stored()).includes(paired.token));
   assert.equal(bridge.offered, true);
   assert.deepEqual(
-    bridge.view().paired.map(({ id, connected, extensionVersion }) => ({ id, connected, extensionVersion })),
-    [{ id: 'install-one', connected: true, extensionVersion: '1.0.0' }],
+    bridge.view().paired.map(({ id, connected, extensionVersion, outdated }) => ({
+      id,
+      connected,
+      extensionVersion,
+      outdated,
+    })),
+    // The app here is 9.9.9: a 1.0.0 extension is behind it.
+    [{ id: 'install-one', connected: true, extensionVersion: '1.0.0', outdated: true }],
   );
   first.ws.close();
   await first.closed;
@@ -217,4 +223,12 @@ test('a request in flight fails when the browser goes away, and a removed browse
   assert.equal(bridge.offered, false);
   await settle(50);
   assert.throws(() => bridge.remove('install-one'), { code: 'browser.unknown' });
+});
+
+test('versions compare by their numbers', () => {
+  assert.equal(olderVersion('0.59.0', '0.59.1'), true);
+  assert.equal(olderVersion('0.59.1', '0.59.1'), false);
+  assert.equal(olderVersion('0.60.0', '0.59.9'), false);
+  assert.equal(olderVersion('0.9.0', '0.10.0'), true);
+  assert.equal(olderVersion('dev', '0.59.0'), false);
 });

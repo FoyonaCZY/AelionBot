@@ -1,13 +1,14 @@
 // End-to-end check of the browser extension in a real Chromium: builds it, loads it into Playwright's Chromium, runs
 // the app's bridge here, allows the pairing, and drives a test page through the same BrowserControl the `browser`
 // tool uses. Needs Playwright's Chromium (`npx playwright install chromium`; branded Chrome no longer loads unpacked
-// extensions from the command line) and the bridge ports free, so quit AelionBot first.
+// extensions from the command line). The copy it loads looks for the app on ports of its own, so a running AelionBot
+// is left alone.
 //   pnpm run browser-extension:verify
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
@@ -16,7 +17,9 @@ import { BrowserControl } from '../electron/core/browser/browser-control';
 import type { StoredBrowserControl } from '../shared/types/browser-types';
 
 const root = resolve(import.meta.dirname, '..');
-const extension = join(root, 'browser-extension', 'dist');
+const built = join(root, 'browser-extension', 'dist');
+/** Ports the test copy of the extension looks on, clear of the app's 47831–47835. */
+const TEST_PORTS = [47931, 47932, 47933, 47934, 47935];
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Extension check</title>
 <style>body{font:14px sans-serif;margin:20px}.spacer{height:2200px}</style></head><body>
@@ -28,6 +31,10 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Extension 
 <label><input type="checkbox" id="agree"> Agree</label>
 <select id="city"><option value="a">Alpha</option><option value="b">Beta</option></select>
 <a href="/second">Second page</a>
+<div role="button" tabindex="0" onclick="document.getElementById('file').click()">Add photos</div>
+<input type="file" id="file" multiple style="display:none"
+  onchange="document.getElementById('files').textContent='Files: '+[...this.files].map(f=>f.name).join(',')">
+<p id="files">Files: none</p>
 <div class="spacer"></div><button id="bottom" onclick="this.textContent='Bottom clicked'">Bottom</button>
 <script>window.clicks=0</script></body></html>`;
 
@@ -53,6 +60,13 @@ const until = async (check: () => boolean, what: string, ms = 20_000) => {
 
 async function main() {
   execFileSync(process.execPath, [join(root, 'scripts', 'build-browser-extension.mjs')], { stdio: 'inherit' });
+  const extension = mkdtempSync(join(tmpdir(), 'aelion-extension-copy-'));
+  cpSync(built, extension, { recursive: true });
+  const backgroundFile = join(extension, 'background.js'),
+    source = readFileSync(backgroundFile, 'utf8'),
+    ports = '[47831, 47832, 47833, 47834, 47835]';
+  assert.ok(source.includes(ports), 'The bundled extension no longer lists its ports as expected');
+  writeFileSync(backgroundFile, source.replace(ports, JSON.stringify(TEST_PORTS).replaceAll(',', ', ')));
   const server = createServer((request, response) => {
     response.setHeader('content-type', 'text/html; charset=utf-8');
     response.end(request.url === '/second' ? '<title>Second</title><h1>Second page</h1>' : PAGE);
@@ -72,8 +86,8 @@ async function main() {
     },
     stopped: (tabId) => stops.push(tabId),
   });
-  const port = await bridge.start();
-  assert.ok(port, 'The bridge ports are taken: quit AelionBot and try again');
+  const port = await bridge.start(TEST_PORTS);
+  assert.equal(port, TEST_PORTS[0], `Port ${TEST_PORTS[0]} is taken`);
   const asked: string[] = [];
   const control = new BrowserControl({
     bridge,
@@ -89,7 +103,10 @@ async function main() {
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
   });
   const signal = new AbortController().signal;
-  const run = (args: Record<string, unknown>, runId = 'run-1') => control.execute('bot', runId, args, signal);
+  const run = (args: Record<string, unknown>, runId = 'run-1') => {
+    if (process.env.VERBOSE) console.log('step', JSON.stringify(args));
+    return control.execute('bot', runId, args, signal);
+  };
   try {
     await until(() => bridge.view().paired.some((item) => item.connected), 'the extension to connect and pair');
     console.log('connected:', bridge.view().paired[0]);
@@ -137,10 +154,35 @@ async function main() {
     page = await run({ action: 'click', tabId, ref: Number(/^\[(\d+)\]/.exec(bottom)![1]) });
     assert.ok((page.elements as string[]).some((line) => line.includes('Bottom clicked')));
 
+    // An upload button opens the page's file picker, not the system's dialog; upload fills it.
+    const photos = join(profile, 'photo-one.txt');
+    writeFileSync(photos, 'one');
+    const refIn = (elements: unknown, name: string) =>
+      Number(/^\[(\d+)\]/.exec((elements as string[]).find((line) => line.includes(name))!)![1]);
+    page = await run({ action: 'scroll', tabId, direction: 'up', amount: 5000 });
+    page = await run({ action: 'click', tabId, ref: refIn(page.elements, 'button "Add photos"') });
+    assert.match(String(page.fileChooser), /action=upload/, JSON.stringify(page));
+    page = await run({ action: 'upload', paths: [photos] });
+    assert.match(String(page.text), /Files: photo-one\.txt/);
+    const second = join(profile, 'photo-two.txt');
+    writeFileSync(second, 'two');
+    page = await run({
+      action: 'upload',
+      tabId,
+      ref: refIn(page.elements, 'button "Add photos"'),
+      paths: [photos, second],
+    });
+    assert.match(String(page.text), /Files: photo-one\.txt,photo-two\.txt/);
+
     page = await run({ action: 'snapshot', tabId, screenshot: true });
     const image = (page.images as Array<{ width: number; height: number }>)[0];
     assert.ok(image.width >= 800 && image.height >= 500, JSON.stringify(image));
 
+    // A click on a link returns the page it led to, once loaded, not the one it left.
+    page = await run({ action: 'click', tabId, ref: refIn(page.elements, 'link "Second page"') });
+    assert.equal(page.title, 'Second');
+    assert.equal(page.navigated, true);
+    page = await run({ action: 'navigate', tabId, history: 'back' });
     page = await run({ action: 'navigate', tabId, url: `${site}/second` });
     assert.equal(page.title, 'Second');
     page = await run({ action: 'navigate', tabId, history: 'back' });
@@ -168,6 +210,7 @@ async function main() {
     await bridge.stop();
     server.close();
     rmSync(profile, { recursive: true, force: true });
+    rmSync(extension, { recursive: true, force: true });
   }
 }
 

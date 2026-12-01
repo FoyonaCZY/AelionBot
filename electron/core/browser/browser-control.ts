@@ -3,6 +3,9 @@
 // touches a page there; the tabs it used are let go when the task ends.
 
 import { randomUUID } from 'node:crypto';
+import { statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, resolve } from 'node:path';
 import type {
   BrowserGroup,
   BrowserRequests,
@@ -42,9 +45,13 @@ const ACTIONS = [
   'wait',
   'batch',
   'close_tab',
+  'upload',
 ] as const;
 type Action = (typeof ACTIONS)[number];
-const STEP_ACTIONS = new Set<Action>(['click', 'hover', 'type', 'press_key', 'scroll', 'select', 'wait']);
+const STEP_ACTIONS = new Set<Action>(['click', 'hover', 'type', 'press_key', 'scroll', 'select', 'wait', 'upload']);
+/** What one upload may send: enough for photos and short videos. */
+const UPLOAD_FILES = 30;
+const UPLOAD_BYTES = 500 * 1024 * 1024;
 
 /** How much of a page one result shows: enough to act on, without filling the context. */
 const ELEMENTS = 150;
@@ -151,10 +158,13 @@ export class BrowserControl {
   private readonly owners = new Map<number, { botId: string; runId: string }>();
   /** The latest picture of each tab in each run, so that x and y given in its pixels can be converted. */
   private readonly shots = new Map<string, Shot>();
+  /** The tab each run worked on last: a step without a tabId goes there. */
+  private readonly current = new Map<string, number>();
 
   constructor(private readonly options: BrowserControlOptions) {}
 
-  async execute(botId: string, runId: string, args: Record<string, unknown>, signal: AbortSignal) {
+  /** `workspace` is where relative upload paths start. */
+  async execute(botId: string, runId: string, args: Record<string, unknown>, signal: AbortSignal, workspace?: string) {
     const action = args.action as Action;
     if (!ACTIONS.includes(action)) fail('browser.invalid', `未知的 action：${String(args.action)}`);
     const group: BrowserGroup = { key: botId, title: this.options.botName(botId) };
@@ -170,7 +180,7 @@ export class BrowserControl {
       this.touch(botId, runId, tab.tabId);
       return this.observe(botId, runId, tab.tabId, group, action, args, signal, true);
     }
-    const tabId = integer(args.tabId, 'tabId');
+    const tabId = integer(args.tabId, 'tabId') ?? this.current.get(runId);
     if (tabId === undefined) fail('browser.invalid', '需要 tabId：先用 list_tabs 查看标签页，或用 open 打开网页');
     const tab = await this.tab(tabId, signal);
     if (action === 'close_tab') {
@@ -206,14 +216,47 @@ export class BrowserControl {
       };
     }
     const steps =
-      action === 'batch' ? this.batch(runId, tabId, args.actions) : [this.step(runId, tabId, { ...args, action })];
-    const done = await bridge.request('act', { tabId, group, steps }, signal);
+      action === 'batch'
+        ? this.batch(runId, tabId, args.actions, workspace)
+        : [this.step(runId, tabId, { ...args, action }, workspace)];
+    // Sending files from this computer to a site is asked every time, not covered by the site's approval.
+    const files = steps.flatMap((step) => (step.kind === 'upload' ? step.files : []));
+    if (files.length) {
+      const site = siteOf(tab.url) || tab.url;
+      await this.options.permission(
+        botId,
+        runId,
+        {
+          operation: 'browser',
+          reason: this.options.translate('把本机文件上传到 {site}', { site }),
+          site,
+          url: shownUrl(tab.url),
+          tool: 'browser',
+          arguments: { action: 'upload', files },
+        },
+        signal,
+      );
+    }
+    const done = await bridge.request('act', { tabId, group, steps }, signal).catch((error: AppError) => {
+      // An extension from before a step existed does not know it.
+      if (error.code === 'browser.invalid' && error.message === '未知的操作')
+        fail(
+          'browser.extension_outdated',
+          '用户的浏览器插件版本较旧，不支持这个操作：请用户到 AelionBot 官网下载最新的浏览器插件，替换后在浏览器的扩展程序页面点刷新',
+        );
+      throw error;
+    });
     // A click that left for another site: what comes next is on that site, which needs its own permission.
     if (done.navigated) await this.allow(botId, runId, done.tab.url, action, signal);
     const result = await this.observe(botId, runId, tabId, group, action, args, signal, true);
     return {
       ...result,
       ...(done.navigated ? { navigated: true } : {}),
+      ...(done.fileChooser
+        ? {
+            fileChooser: `页面打开了文件选择框（${done.fileChooser.multiple ? '可以选多个文件' : '只能选一个文件'}）：用 action=upload 和 paths 提供本机文件`,
+          }
+        : {}),
       ...(done.completed < steps.length
         ? {
             completed: done.completed,
@@ -228,6 +271,7 @@ export class BrowserControl {
     const tabs = [...(this.tabs.get(runId) || [])];
     this.tabs.delete(runId);
     this.grants.delete(runId);
+    this.current.delete(runId);
     for (const key of this.shots.keys()) if (key.startsWith(runId + ':')) this.shots.delete(key);
     for (const tabId of tabs) if (this.owners.get(tabId)?.runId === runId) this.owners.delete(tabId);
     if (tabs.length) void this.options.bridge.request('release', { tabIds: tabs }).catch(() => {});
@@ -251,11 +295,13 @@ export class BrowserControl {
     tabs.add(tabId);
     this.tabs.set(runId, tabs);
     this.owners.set(tabId, { botId, runId });
+    this.current.set(runId, tabId);
   }
 
   private forget(runId: string, tabId: number) {
     this.tabs.get(runId)?.delete(tabId);
     this.owners.delete(tabId);
+    if (this.current.get(runId) === tabId) this.current.delete(runId);
     this.shots.delete(`${runId}:${tabId}`);
   }
 
@@ -282,7 +328,7 @@ export class BrowserControl {
     this.grants.set(runId, granted);
   }
 
-  private step(runId: string, tabId: number, args: Record<string, unknown>): BrowserStep {
+  private step(runId: string, tabId: number, args: Record<string, unknown>, workspace?: string): BrowserStep {
     const action = args.action as Action;
     if (!STEP_ACTIONS.has(action)) fail('browser.invalid', `batch 里不能使用 ${String(args.action)}`);
     const ref = integer(args.ref, 'ref');
@@ -347,19 +393,41 @@ export class BrowserControl {
       if (ref === undefined || !option) fail('browser.invalid', 'select 需要 ref 和 option');
       return { kind: 'select', ref, option };
     }
+    if (action === 'upload') {
+      const paths = args.paths;
+      if (!Array.isArray(paths) || !paths.length || paths.length > UPLOAD_FILES)
+        fail('browser.invalid', `upload 需要 paths：1 到 ${UPLOAD_FILES} 个本机文件路径`);
+      const files = paths.map((value) => {
+        if (typeof value !== 'string' || !value.trim()) fail('browser.invalid', 'paths 里的每一项都是文件路径');
+        const raw = value.trim().replace(/^~(?=$|[\\/])/, homedir());
+        const path = isAbsolute(raw) ? raw : resolve(workspace || homedir(), raw);
+        let size: number;
+        try {
+          const info = statSync(path);
+          if (!info.isFile()) fail('browser.invalid', `不是文件：${path}`);
+          size = info.size;
+        } catch (error) {
+          if (error instanceof AppError) throw error;
+          fail('browser.file_missing', `找不到文件：${path}`);
+        }
+        if (size > UPLOAD_BYTES) fail('browser.invalid', `文件超过 500 MB：${path}`);
+        return path;
+      });
+      return { kind: 'upload', files, ...(ref !== undefined ? { ref } : {}) };
+    }
     const ms = integer(args.ms, 'ms'),
       waitFor = text(args.text, 'text', 500);
     if (ms !== undefined && (ms < 0 || ms > 30_000)) fail('browser.invalid', 'ms 在 0 到 30000 之间');
     return { kind: 'wait', ...(ms !== undefined ? { ms } : {}), ...(waitFor ? { text: waitFor } : {}) };
   }
 
-  private batch(runId: string, tabId: number, value: unknown) {
+  private batch(runId: string, tabId: number, value: unknown, workspace?: string) {
     if (!Array.isArray(value) || !value.length || value.length > 20)
       fail('browser.invalid', 'batch 需要 actions：1 到 20 个步骤');
     return value.map((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item))
         fail('browser.invalid', 'actions 里的每一项都是对象');
-      return this.step(runId, tabId, item as Record<string, unknown>);
+      return this.step(runId, tabId, item as Record<string, unknown>, workspace);
     });
   }
 

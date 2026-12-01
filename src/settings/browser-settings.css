@@ -73,3 +73,6 @@
   width: 100%;
   justify-content: flex-end;
 }
+.browser-outdated {
+  color: light-dark(#b4462f, #f0a090) !important;
+}

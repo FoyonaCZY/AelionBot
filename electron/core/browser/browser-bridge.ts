@@ -49,6 +49,15 @@ interface Peer {
 
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
+/** Whether version `a` (such as 0.59.0) is older than `b`; anything unreadable is not. */
+export function olderVersion(a: string, b: string) {
+  const parts = (value: string) => value.split(/[.+-]/).slice(0, 3).map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  if ([...x, ...y].some((part) => !Number.isFinite(part))) return false;
+  for (let index = 0; index < 3; index++)
+    if ((x[index] || 0) !== (y[index] || 0)) return (x[index] || 0) < (y[index] || 0);
+  return false;
+}
 const send = (ws: WebSocket, message: AppMessage) => {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
 };
@@ -142,7 +151,12 @@ export class BrowserBridge {
       listening: Boolean(this.port),
       paired: (this.stored.paired || []).map(({ tokenHash: _hash, ...browser }) => {
         const peer = this.peers.get(browser.id);
-        return { ...browser, connected: Boolean(peer), ...(peer ? { extensionVersion: peer.hello.version } : {}) };
+        return {
+          ...browser,
+          connected: Boolean(peer),
+          ...(peer ? { extensionVersion: peer.hello.version } : {}),
+          ...(peer && olderVersion(peer.hello.version, this.options.version) ? { outdated: true } : {}),
+        };
       }),
       ...(this.pending
         ? {

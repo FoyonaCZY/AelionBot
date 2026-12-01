@@ -23,7 +23,8 @@ export interface BrowserControlView {
   enabled: boolean;
   /** False when no port was free; the extension cannot connect. */
   listening: boolean;
-  paired: Array<PairedBrowser & { connected: boolean; extensionVersion?: string }>;
+  /** `outdated`: connected with an extension older than the app, which may lack what the app asks of it. */
+  paired: Array<PairedBrowser & { connected: boolean; extensionVersion?: string; outdated?: boolean }>;
   /** A browser waiting for the user to allow it. */
   pairing?: { id: string; browser: string; platform: string };
 }

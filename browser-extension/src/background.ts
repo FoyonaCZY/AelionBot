@@ -205,6 +205,8 @@ interface Work {
   group: BrowserGroup;
   attached: boolean;
   idle?: ReturnType<typeof setTimeout>;
+  /** A file picker the page opened, waiting for files (Page.fileChooserOpened). */
+  chooser?: { backendNodeId: number; multiple: boolean };
 }
 const work = new Map<number, Work>();
 /** Counts page loads per tab, to tell whether an action navigated. */
@@ -370,6 +372,11 @@ async function attach(item: Work) {
     throw new BrowserError('browser.invalid', text);
   }
   item.attached = true;
+  // A click on an upload button would open the system's file dialog, which nothing here can operate; the page reports
+  // the picker instead (Page.fileChooserOpened), and an upload step fills it.
+  const send = command(item.tabId);
+  await send('Page.enable');
+  await send('Page.setInterceptFileChooserDialog', { enabled: true });
 }
 
 function command(tabId: number) {
@@ -529,10 +536,31 @@ async function step(item: Work, value: BrowserStep, mac: boolean) {
         await sleep(300);
       }
     } else await sleep(Math.min(Math.max(value.ms ?? 1000, 0), 10_000));
+  } else if (value.kind === 'upload') {
+    if (value.ref !== undefined) {
+      item.chooser = undefined;
+      const at = await point(tabId, value.ref);
+      await drawn(tabId, () => click(send, at.x, at.y));
+      const deadline = Date.now() + 3000;
+      while (!item.chooser && Date.now() < deadline) await sleep(100);
+    }
+    const chooser = item.chooser;
+    if (!chooser)
+      throw new BrowserError(
+        'browser.no_file_chooser',
+        value.ref === undefined
+          ? '页面没有打开文件选择框：先点击页面上的上传按钮，或在 upload 里给出它的 ref'
+          : `点击元素 ${value.ref} 没有打开文件选择框，请换成真正的上传按钮`,
+      );
+    if (!chooser.multiple && value.files.length > 1)
+      throw new BrowserError('browser.invalid', '这个文件选择框只接受一个文件');
+    await send('DOM.setFileInputFiles', { files: value.files, backendNodeId: chooser.backendNodeId });
+    item.chooser = undefined;
+    await sleep(300);
   } else throw new BrowserError('browser.invalid', '未知的操作');
 }
 
-const INPUT_STEPS = new Set(['click', 'hover', 'type', 'press', 'scroll']);
+const INPUT_STEPS = new Set(['click', 'hover', 'type', 'press', 'scroll', 'upload']);
 
 type Handlers = {
   [M in BrowserMethod]: (params: BrowserRequests[M]['params']) => Promise<BrowserRequests[M]['result']>;
@@ -565,18 +593,30 @@ const handlers: Handlers = {
   },
   async navigate({ tabId, url, history, group }) {
     await usable(tabId);
-    begin(tabId, group);
+    const item = begin(tabId, group);
     const before = loads.get(tabId) || 0;
     if (url) await chrome.tabs.update(tabId, { url });
-    else if (history === 'back') await chrome.tabs.goBack(tabId);
-    else if (history === 'forward') await chrome.tabs.goForward(tabId);
-    else if (history === 'reload') await chrome.tabs.reload(tabId);
+    else if (history === 'back' || history === 'forward') {
+      // Straight to the history entry: chrome.tabs.goBack skips entries Chrome thinks were added without the user's
+      // gesture, which is every page a Bot reached, and then finds nothing to go back to.
+      await attach(item);
+      const send = command(tabId);
+      const { currentIndex, entries } = (await send('Page.getNavigationHistory')) as {
+        currentIndex: number;
+        entries: Array<{ id: number }>;
+      };
+      const target = entries[currentIndex + (history === 'back' ? -1 : 1)];
+      if (!target)
+        throw new BrowserError('browser.invalid', history === 'back' ? '没有可以后退的页面' : '没有可以前进的页面');
+      await send('Page.navigateToHistoryEntry', { entryId: target.id });
+    } else if (history === 'reload') await chrome.tabs.reload(tabId);
     else throw new BrowserError('browser.invalid', '需要 url 或 history');
     await settle(tabId, before);
     return { tab: await tabInfo(await chrome.tabs.get(tabId)) };
   },
   async snapshot({ tabId, group, screenshot, maxElements, maxText }) {
-    await usable(tabId);
+    // A page still loading would be read half-built; wait for it first.
+    if ((await usable(tabId)).status === 'loading') await settle(tabId);
     const item = begin(tabId, group);
     const page = await inPage(tabId, pageSnapshot, [maxElements, maxText]);
     const picture = screenshot ? await capture(item) : undefined;
@@ -619,11 +659,17 @@ const handlers: Handlers = {
     } finally {
       if (work.has(tabId)) await overlay(tabId, 'show');
     }
-    // A click on a link starts its load within moments; only then is there a page load to wait for.
+    // A click on a link starts its load within moments; then the result is the new page, not the one being left.
     await sleep(300);
-    const navigated = (loads.get(tabId) || 0) !== before;
+    const loading = (await chrome.tabs.get(tabId)).status === 'loading';
+    const navigated = (loads.get(tabId) || 0) !== before || loading;
     if (navigated) await settle(tabId);
-    return { tab: await tabInfo(await chrome.tabs.get(tabId)), navigated, completed };
+    return {
+      tab: await tabInfo(await chrome.tabs.get(tabId)),
+      navigated,
+      completed,
+      ...(item.chooser ? { fileChooser: { multiple: item.chooser.multiple } } : {}),
+    };
   },
   async closeTab({ tabId }) {
     const tab = await usable(tabId).catch(() => chrome.tabs.get(tabId));
@@ -656,6 +702,13 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     work.delete(tabId);
     publish();
   }
+});
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  const item = source.tabId === undefined ? undefined : work.get(source.tabId);
+  if (!item || method !== 'Page.fileChooserOpened') return;
+  const opened = params as { backendNodeId?: number; mode?: string };
+  if (typeof opened.backendNodeId === 'number')
+    item.chooser = { backendNodeId: opened.backendNodeId, multiple: opened.mode === 'selectMultiple' };
 });
 chrome.debugger.onDetach.addListener((source, reason) => {
   const item = source.tabId === undefined ? undefined : work.get(source.tabId);

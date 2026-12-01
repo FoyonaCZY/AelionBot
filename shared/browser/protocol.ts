@@ -135,7 +135,12 @@ export type BrowserStep =
   | { kind: 'scroll'; ref?: number; direction: 'up' | 'down' | 'left' | 'right'; amount?: number }
   /** Picks an option of a <select> by its value or visible label. */
   | { kind: 'select'; ref: number; option: string }
-  | { kind: 'wait'; ms?: number; text?: string };
+  | { kind: 'wait'; ms?: number; text?: string }
+  /**
+   * Gives files on this computer to the page's file picker: the one a click just opened, or the one the ref opens when
+   * clicked. The browser never shows its own file dialog while a Bot acts; the page asks for files instead.
+   */
+  | { kind: 'upload'; files: string[]; ref?: number };
 
 /** What the app may ask, with what it sends and gets back. */
 export interface BrowserRequests {
@@ -153,7 +158,8 @@ export interface BrowserRequests {
   act: {
     params: { tabId: number; group: BrowserGroup; steps: BrowserStep[] };
     /** `completed` steps ran; the rest were skipped because the page navigated away under them. */
-    result: { tab: BrowserTab; navigated: boolean; completed: number };
+    /** `fileChooser`: a step opened the page's file picker, which waits for an `upload` step. */
+    result: { tab: BrowserTab; navigated: boolean; completed: number; fileChooser?: { multiple: boolean } };
   };
   /** Only tabs in a Bot's group: the user's own tabs are theirs to close. */
   closeTab: { params: { tabId: number }; result: { closed: true } };
@@ -177,6 +183,8 @@ export type BrowserErrorCode =
   | 'browser.stopped'
   | 'browser.timeout'
   | 'browser.not_grouped'
+  /** An upload step found no file picker open, and its ref did not open one. */
+  | 'browser.no_file_chooser'
   | 'browser.invalid';
 
 export type AppMessage =

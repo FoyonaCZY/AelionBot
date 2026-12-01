@@ -4144,6 +4144,10 @@ export const en: Record<string, string> = {
   // Browser extension
   '已连接 · 插件 {version}': 'Connected · extension {version}',
   '已连接 {name}': 'Connected: {name}',
+  '插件比 AelionBot 旧，部分功能用不了，请按说明更新插件。':
+    'The extension is older than AelionBot, so some things won’t work. Update it as described.',
+  更新插件: 'Update extension',
+  '把本机文件上传到 {site}': 'Upload files from this computer to {site}',
   '在 {site} 上用浏览器完成当前任务': 'Use the browser on {site} for the current task',
   '最后连接 {time}': 'Last connected {time}',
   安装浏览器插件: 'Install the browser extension',

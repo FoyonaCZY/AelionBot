@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { until } from './helpers';
@@ -68,7 +68,14 @@ function fakeBrowser() {
         if (navigateTo) tab.url = navigateTo;
         const navigated = Boolean(navigateTo);
         navigateTo = undefined;
-        return { tab, navigated, completed: navigated ? 1 : p.steps.length };
+        // Element 3 is an upload button: clicking it leaves the page's file picker waiting.
+        const picker = p.steps.some((step: any) => step.kind === 'click' && step.ref === 3);
+        return {
+          tab,
+          navigated,
+          completed: navigated ? 1 : p.steps.length,
+          ...(picker ? { fileChooser: { multiple: true } } : {}),
+        };
       }
       if (method === 'readText') return { tab: tabs.find((tab) => tab.tabId === p.tabId)!, text: 'x'.repeat(300) };
       if (method === 'release' || method === 'closeTab') return {};
@@ -327,4 +334,44 @@ test('Bots are offered the browser only once one is paired, decided per run, and
   assert.match(observed[0], /工具返回的图像观察数据/);
   // The run is over: its tab is let go.
   await until(() => browser.calls.some((call) => call.method === 'release'));
+});
+
+test('uploading files is asked every time, from paths on this computer, after the page asks for them', async (t) => {
+  const workspace = mkdtempSync(join(tmpdir(), 'aelion-upload-test-'));
+  t.after(() => rmSync(workspace, { recursive: true, force: true }));
+  writeFileSync(join(workspace, 'cat.jpg'), 'jpeg');
+  const { browserControl, browser, asked } = control();
+  await browserControl.execute('bot', 'run', { action: 'snapshot', tabId: 1 }, signal, workspace);
+  // A click on an upload button: the page waits for files and the result says so. No tabId: the last tab it used.
+  const clicked = await browserControl.execute('bot', 'run', { action: 'click', ref: 3 }, signal, workspace);
+  assert.equal(clicked.tabId, 1);
+  assert.match(String(clicked.fileChooser), /action=upload/);
+  await browserControl.execute('bot', 'run', { action: 'upload', paths: ['cat.jpg'] }, signal, workspace);
+  assert.deepEqual(browser.calls.filter((call) => call.method === 'act').at(-1)!.params.steps, [
+    { kind: 'upload', files: [join(workspace, 'cat.jpg')] },
+  ]);
+  await browserControl.execute('bot', 'run', { action: 'upload', ref: 3, paths: [join(workspace, 'cat.jpg')] }, signal);
+  const uploads = asked.filter((details) => (details.arguments as { action?: string }).action === 'upload');
+  assert.equal(uploads.length, 2);
+  assert.deepEqual(uploads[0].arguments, { action: 'upload', files: [join(workspace, 'cat.jpg')] });
+  await assert.rejects(
+    browserControl.execute('bot', 'run', { action: 'upload', paths: ['missing.png'] }, signal, workspace),
+    { code: 'browser.file_missing' },
+  );
+  await assert.rejects(browserControl.execute('bot', 'run', { action: 'upload', paths: [] }, signal, workspace), {
+    code: 'browser.invalid',
+  });
+});
+
+test('an extension too old for a step is reported as needing an update', async () => {
+  const browser = fakeBrowser();
+  const request = browser.bridge.request;
+  browser.bridge.request = (async (method: string, params: unknown) => {
+    if (method === 'act') throw Object.assign(new Error('未知的操作'), { code: 'browser.invalid' });
+    return request(method as never, params as never);
+  }) as typeof request;
+  const { browserControl } = control(browser);
+  await assert.rejects(browserControl.execute('bot', 'run', { action: 'click', tabId: 1, ref: 1 }, signal), {
+    code: 'browser.extension_outdated',
+  });
 });
