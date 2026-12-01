@@ -321,7 +321,7 @@ export function liveBotStep(
     return {
       phase: 'waiting',
       label: translate(
-        waiting === 'host_permission' || waiting === 'computer_use'
+        waiting === 'host_permission'
           ? '等待你的操作许可'
           : waiting === 'user_input'
             ? '等待你的回答'

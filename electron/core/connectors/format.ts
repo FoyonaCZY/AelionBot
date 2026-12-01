@@ -80,6 +80,8 @@ const OPERATIONS: Record<HostPermissionDetails['operation'], string> = {
   write_file: '写入文件',
   delete_file: '删除文件',
   mcp: '调用 MCP 工具',
+  computer_use: '操控这台电脑上的应用',
+  browser: '在浏览器中操作网站',
 };
 
 /** What a permission request asks for, in a few short lines. */
@@ -88,6 +90,8 @@ export function permissionSummary(details: HostPermissionDetails) {
   if (details.command) lines.push('命令：' + clip(details.command, 600));
   if (details.cwd) lines.push('目录：' + details.cwd);
   if (details.path) lines.push('路径：' + details.path);
+  if (details.site) lines.push('网站：' + details.site);
+  if (details.url) lines.push('页面：' + clip(details.url, 300));
   if (details.server || details.tool)
     lines.push(`工具：${details.server || ''}${details.tool ? ' · ' + details.tool : ''}`);
   if (details.reason) lines.push('原因：' + clip(details.reason, 300));

@@ -72,8 +72,16 @@ export interface HostDesktopOptions {
   driver?: DesktopDriver;
   imageDir: string;
   settings: { read(): Partial<HostComputerSettings> | undefined; write(next: HostComputerSettings): void };
-  /** Asks the user whether this run may operate the computer; rejects when they refuse. */
-  requestAccess(botId: string, runId: string, signal: AbortSignal): Promise<void>;
+  /**
+   * Asks whether this run may operate the computer, as any host operation asks: the session's permission mode decides
+   * whether the user, the review model or nobody answers. Rejects when refused. `first` is the step that asked.
+   */
+  requestAccess(
+    botId: string,
+    runId: string,
+    signal: AbortSignal,
+    first: { action: string; app?: string },
+  ): Promise<void>;
   running(runId: string): boolean;
   changed(): void;
   presence?: HostDesktopPresence;
@@ -335,8 +343,8 @@ export class HostDesktop {
     }
     return (this.status = status);
   }
-  /** Takes the computer for a run. Its first call asks the user. */
-  private async enter(botId: string, runId: string, signal: AbortSignal) {
+  /** Takes the computer for a run. Its first call asks for permission. */
+  private async enter(botId: string, runId: string, signal: AbortSignal, first: HostComputerInput) {
     const refused = this.refusals.get(runId);
     if (refused) throw refused;
     if (this.holder && this.holder.runId !== runId) {
@@ -345,7 +353,10 @@ export class HostDesktop {
       this.release();
     }
     const holder = (this.holder ??= { botId, runId });
-    holder.access ??= this.options.requestAccess(botId, runId, signal);
+    holder.access ??= this.options.requestAccess(botId, runId, signal, {
+      action: String(first.action),
+      ...(typeof first.app === 'string' && first.app ? { app: first.app } : {}),
+    });
     try {
       await holder.access;
     } catch (error) {
@@ -710,7 +721,7 @@ export class HostDesktop {
     if (signal.aborted) throw cancelled();
     try {
       await this.ready();
-      await this.enter(botId, runId, signal);
+      await this.enter(botId, runId, signal, input);
       return await this.run(input, signal, vaultCtx ?? { botId, runId });
     } catch (error) {
       // A grant withdrawn while the app runs is read again before the next action.

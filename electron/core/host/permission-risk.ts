@@ -321,6 +321,10 @@ export function classifyHostOperation(
         ? '写入位置超出普通项目编辑范围'
         : details.operation === 'mcp'
           ? 'MCP 工具需要结合任务审核'
-          : '操作超出可直接放行的项目操作范围',
+          : details.operation === 'computer_use'
+            ? '操作本机应用需要结合任务审核'
+            : details.operation === 'browser'
+              ? '在浏览器中操作网站需要结合任务审核'
+              : '操作超出可直接放行的项目操作范围',
   };
 }

@@ -411,7 +411,8 @@ export interface HostWorkspaceSettings {
 }
 export interface HostPermissionDetails {
   permissionScope?: 'host' | 'remote';
-  operation: 'command' | 'read_file' | 'write_file' | 'delete_file' | 'mcp';
+  /** computer_use: a task's first step on the user's own desktop; browser: a task's first step on a website. */
+  operation: 'command' | 'read_file' | 'write_file' | 'delete_file' | 'mcp' | 'computer_use' | 'browser';
   reason: string;
   command?: string;
   cwd?: string;
@@ -420,6 +421,9 @@ export interface HostPermissionDetails {
   overwrite?: boolean;
   server?: string;
   tool?: string;
+  /** The website a browser step is on, such as example.com, and the page it starts from. */
+  site?: string;
+  url?: string;
   arguments?: Record<string, unknown>;
   commandPattern?: CommandPattern;
   readOnly?: boolean;
@@ -433,8 +437,6 @@ export interface UserQuestion {
 export type InteractionRequest = { id: string; botId: string; runId: string; createdAt: string } & (
   | { kind: 'host_permission'; details: HostPermissionDetails; approval?: HostApprovalView }
   | { kind: 'vm_takeover'; reason: string; phase: 'waiting' | 'controlling' }
-  /** A Bot's task wants to start operating the user's own computer. */
-  | { kind: 'computer_use'; phase: 'waiting' }
   | { kind: 'user_input'; questions: UserQuestion[]; phase: 'waiting' }
   | Omit<VaultInputInteraction, 'id' | 'botId' | 'runId' | 'createdAt'>
   | Omit<VaultUseInteraction, 'id' | 'botId' | 'runId' | 'createdAt'>

@@ -1000,7 +1000,19 @@ async function initialize() {
         store.save();
       },
     },
-    requestAccess: (botId, runId, signal) => interactions.computerAccess(botId, runId, signal),
+    // Asked like any host operation, so the session's permission mode applies: ask, review or allow.
+    requestAccess: (botId, runId, signal, first) =>
+      interactions.permission(
+        botId,
+        runId,
+        {
+          operation: 'computer_use',
+          reason: translateFor(store.data.language || 'zh-CN', '操作这台电脑上的应用来完成当前任务'),
+          tool: 'host_computer',
+          arguments: { ...first },
+        },
+        signal,
+      ),
     running: (runId) => store.data.runs.some((run) => run.id === runId && run.status === 'running'),
     changed,
     presence: new ComputerUseOverlay({

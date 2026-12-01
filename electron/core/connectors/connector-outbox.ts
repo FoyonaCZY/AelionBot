@@ -29,7 +29,6 @@ export interface OutboxHost {
   interactions: {
     snapshot(): InteractionRequest[];
     approve(id: string, allow: boolean): void;
-    decideComputerAccess(id: string, allow: boolean): void;
     decideVaultUse?(id: string, decision: 'allow' | 'allow-run' | 'deny'): void;
     answer(id: string, value: unknown): void;
   };
@@ -179,7 +178,6 @@ const DENY = /^(拒绝|不同意|驳回|不行|no|n)\s*#?([a-z0-9]{4})?$/i;
 /** Requests the owner allows or denies, by card button or text reply; each keyed by its card button prefix. */
 const DECISIONS: Partial<Record<InteractionRequest['kind'], string>> = {
   host_permission: 'p',
-  computer_use: 'c',
   vault_use: 'v',
 };
 
@@ -493,29 +491,16 @@ export class ConnectorOutbox {
     await tracked.delivery.catch(() => {});
     if (!this.prompts.has(request.id) || prompt.decided) return;
     try {
-      if (request.kind === 'host_permission' || request.kind === 'computer_use') {
+      if (request.kind === 'host_permission') {
         const prefix = DECISIONS[request.kind];
-        prompt.card =
-          request.kind === 'host_permission'
-            ? {
-                title: `${bot} 请求本机权限`,
-                lines: permissionSummary(request.details),
-                buttons: [
-                  { label: '允许一次', key: `${prefix}:${code}:allow`, style: 'primary' },
-                  { label: '拒绝', key: `${prefix}:${code}:deny`, style: 'danger' },
-                ],
-              }
-            : {
-                title: `${bot} 请求操控这台电脑`,
-                lines: [
-                  '允许后，它会在这次任务中操作这台电脑上的应用。能在后台完成的不打扰电脑前的人；用到鼠标和键盘时屏幕上会有提示。',
-                  '提示出现时，在电脑前按 Esc 可以随时中止。',
-                ],
-                buttons: [
-                  { label: '允许这次任务', key: `${prefix}:${code}:allow`, style: 'primary' },
-                  { label: '拒绝', key: `${prefix}:${code}:deny`, style: 'danger' },
-                ],
-              };
+        prompt.card = {
+          title: `${bot} 请求本机权限`,
+          lines: permissionSummary(request.details),
+          buttons: [
+            { label: '允许一次', key: `${prefix}:${code}:allow`, style: 'primary' },
+            { label: '拒绝', key: `${prefix}:${code}:deny`, style: 'danger' },
+          ],
+        };
         if (adapter.sendCard) prompt.handle = await adapter.sendCard(chatId, prompt.card);
         else
           await adapter.sendText(
@@ -524,7 +509,7 @@ export class ConnectorOutbox {
               prompt.card.title,
               ...prompt.card.lines,
               '',
-              `回复「同意 ${code}」${request.kind === 'computer_use' ? '允许' : '允许一次'}，回复「拒绝 ${code}」拒绝。`,
+              `回复「同意 ${code}」允许一次，回复「拒绝 ${code}」拒绝。`,
             ].join('\n'),
           );
       } else if (request.kind === 'user_input') {
@@ -614,8 +599,7 @@ export class ConnectorOutbox {
         return decision === 'deny' ? '已拒绝' : decision === 'allow-run' ? '已本任务允许' : '已允许';
       }
       const allow = decision !== 'deny';
-      if (prompt.kind === 'computer_use') this.host.interactions.decideComputerAccess(prompt.requestId, allow);
-      else this.host.interactions.approve(prompt.requestId, allow);
+      this.host.interactions.approve(prompt.requestId, allow);
       return allow ? '已允许' : '已拒绝';
     } catch {
       return '已失效';

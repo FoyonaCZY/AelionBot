@@ -19,13 +19,19 @@ function describeRequest(request: RemoteRequest, t: (key: string, values?: Recor
       write_file: t('修改本机文件'),
       delete_file: t('删除本机文件'),
       mcp: t('调用外部工具'),
+      computer_use: t('想操作你的电脑'),
+      browser: t('在浏览器中操作网站'),
     }[details.operation];
     const main =
       details.operation === 'command'
         ? details.command
         : details.operation === 'mcp'
           ? [details.server, details.tool].filter(Boolean).join(' · ')
-          : details.path;
+          : details.operation === 'browser'
+            ? details.site
+            : details.operation === 'computer_use'
+              ? details.reason
+              : details.path;
     return { title, main, code: details.operation === 'command', quick: true, mismatch: false };
   }
   if (request.kind === 'vault_use') {
@@ -46,7 +52,6 @@ function describeRequest(request: RemoteRequest, t: (key: string, values?: Recor
       mismatch: false,
     };
   }
-  if (request.kind === 'computer_use') return { title: t('想操作你的电脑'), quick: true, mismatch: false };
   if (request.kind === 'user_input')
     return { title: t('有问题想问你'), main: request.questions[0]?.title, mismatch: false };
   return { title: t('需要你处理工作电脑'), main: request.reason, mismatch: false };

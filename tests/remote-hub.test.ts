@@ -325,7 +325,16 @@ test('the home list tells a Bot’s main chat and its work sessions apart', (t) 
   // A request in the session waits there, not in the main chat.
   home = homeView({
     ...sources,
-    interactions: [{ id: 'q1', botId: 'v1', runId: 'r1', createdAt: now, kind: 'computer_use', phase: 'waiting' }],
+    interactions: [
+      {
+        id: 'q1',
+        botId: 'v1',
+        runId: 'r1',
+        createdAt: now,
+        kind: 'host_permission',
+        details: { operation: 'computer_use', reason: '操作这台电脑上的应用' },
+      },
+    ],
   });
   bot = home.bots.find((item) => item.id === 'v1')!;
   session = home.sessions.find((item) => item.id === 's1')!;

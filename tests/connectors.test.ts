@@ -504,7 +504,7 @@ test('approvals of connector runs go to the owner as cards; only the owner decid
   }
 });
 
-test('the owner allows or denies computer use of a connector run from the chat', async (t) => {
+test('the owner allows or denies computer use of a connector run from the chat, like any permission', async (t) => {
   const { store, bot, adapter, connectors, interactions, sent } = fixture(t);
   const id = connectors.add({
     botId: bot.id,
@@ -529,11 +529,13 @@ test('the owner allows or denies computer use of a connector run from the chat',
     },
   );
   const controller = new AbortController();
-  const allowed = interactions.computerAccess(bot.id, 'run-computer', controller.signal);
+  const computerUse = { operation: 'computer_use' as const, reason: '操作这台电脑上的应用', tool: 'host_computer' };
+  const allowed = interactions.permission(bot.id, 'run-computer', computerUse, controller.signal);
   await until(() => adapter.cards.length === 1);
   const card = adapter.cards[0];
   assert.equal(card.chatId, 'chat-owner');
-  assert.match(card.card.title, /操控这台电脑/);
+  assert.match(card.card.title, /请求本机权限/);
+  assert.match(card.card.lines.join('\n'), /操控这台电脑上的应用/);
   const allow = card.card.buttons.find((button) => button.key.endsWith(':allow'))!;
   assert.equal(
     await adapter.handlers!.action({ chatId: 'chat-owner', operator: { id: 'stranger' }, key: allow.key }),
@@ -548,7 +550,7 @@ test('the owner allows or denies computer use of a connector run from the chat',
   await until(() => adapter.closed.length === 1);
 
   // A text reply from the owner decides the only request waiting, without its code.
-  const denied = interactions.computerAccess(bot.id, 'run-computer', controller.signal);
+  const denied = interactions.permission(bot.id, 'run-computer', computerUse, controller.signal);
   await until(() => adapter.cards.length === 2);
   adapter.receive({ text: '拒绝', sender: { id: 'stranger', name: '路人' }, chatId: 'chat-owner' });
   await settle();
@@ -557,9 +559,9 @@ test('the owner allows or denies computer use of a connector run from the chat',
   await assert.rejects(denied, { code: 'permission.denied' });
 
   // Decided on the computer instead: the card says so.
-  const local = interactions.computerAccess(bot.id, 'run-computer', controller.signal);
+  const local = interactions.permission(bot.id, 'run-computer', computerUse, controller.signal);
   await until(() => adapter.cards.length === 3);
-  interactions.decideComputerAccess(interactions.snapshot()[0].id, true);
+  interactions.approve(interactions.snapshot()[0].id, true);
   await local;
   await until(() => adapter.closed.some((item) => item.result === '已在电脑上处理'));
   finish();

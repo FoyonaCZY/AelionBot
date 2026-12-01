@@ -369,7 +369,7 @@ test('cancelling a paused run withdraws its request and never resumes the model'
   assert.equal(existsSync(join(root, 'cancelled.txt')), false);
   assert.equal(store.data.runs[0].status, 'cancelled');
 });
-test('host Computer Use asks once per task, shows the model the window, and frees the computer when the run ends', async (t) => {
+test('host Computer Use asks once per task under the permission mode, shows the model the window, and frees the computer when the run ends', async (t) => {
   const { root, store, interactions } = fixture(t),
     bot = store.data.bots[0],
     host = new HostComputer({ dataDir: root, homeDir: root, projectDir: root }, interactions);
@@ -405,7 +405,13 @@ test('host Computer Use asks once per task, shows the model the window, and free
     driver,
     imageDir: root,
     settings: { read: () => settings, write: (next) => void (settings = next) },
-    requestAccess: (botId, runId, signal) => interactions.computerAccess(botId, runId, signal),
+    requestAccess: (botId, runId, signal, first) =>
+      interactions.permission(
+        botId,
+        runId,
+        { operation: 'computer_use', reason: '操作这台电脑上的应用', tool: 'host_computer', arguments: { ...first } },
+        signal,
+      ),
     running: (runId) => store.data.runs.some((run) => run.id === runId && run.status === 'running'),
     changed: () => {},
     platform: 'win32',
@@ -450,7 +456,11 @@ test('host Computer Use asks once per task, shows the model the window, and free
   const first = harness.run(bot.id, '看看我的表格');
   await until(() => interactions.snapshot().length === 1);
   const request = interactions.snapshot()[0];
-  assert.equal(request.kind, 'computer_use');
+  assert.equal(request.kind, 'host_permission');
+  assert.equal(request.kind === 'host_permission' && request.details.operation, 'computer_use');
+  assert.deepEqual(request.kind === 'host_permission' && request.details.arguments, {
+    action: 'get_window_state',
+  });
   assert.equal(captures, 0);
   assert.deepEqual(desktop.current, { botId: bot.id, runId: store.data.runs[0].id });
   assert.throws(() =>
@@ -473,9 +483,33 @@ test('host Computer Use asks once per task, shows the model the window, and free
   assert.equal(captures, 2);
   assert.equal(interactions.snapshot().length, 0);
   assert.equal(desktop.current, undefined);
+  // Full access in this session: the task starts without anyone being asked.
+  interactions.setHostPolicy({
+    assess: () => ({ kind: 'allow', mode: 'full', source: 'full', reason: '' }),
+    review: async () => ({ decision: 'ask', reason: '' }),
+  } as any);
+  looks = 1;
+  await harness.run(bot.id, '第三次');
+  assert.equal(captures, 3);
+  assert.equal(interactions.snapshot().length, 0);
+  // Automatic approval: the review model answers, and the user is not asked.
+  let reviews = 0;
+  interactions.setHostPolicy({
+    modeFor: () => 'auto',
+    assess: () => ({ kind: 'review', mode: 'auto', reason: '', reviewer: 'reviewer' }),
+    review: async () => {
+      reviews++;
+      return { decision: 'allow', reason: '用户要求查看表格', reviewer: 'reviewer' };
+    },
+  } as any);
+  looks = 2;
+  await harness.run(bot.id, '第四次');
+  assert.equal(reviews, 1);
+  assert.equal(captures, 5);
+  assert.equal(interactions.snapshot().length, 0);
   // Turned off, the tool is not offered at all.
   settings = { enabled: false };
   looks = 0;
-  await harness.run(bot.id, '第三次');
+  await harness.run(bot.id, '第五次');
   assert.ok(!offered.at(-1)!.includes('host_computer'));
 });

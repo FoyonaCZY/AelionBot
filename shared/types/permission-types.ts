@@ -11,7 +11,7 @@ export const HOST_PERMISSION_MODES = [
 ];
 /** Computer Use on the user's own desktop. */
 export interface HostComputerSettings {
-  /** Whether Bots are offered it at all; each task still asks before it starts. */
+  /** Whether Bots are offered it at all; each task's first step goes through the session's permission mode. */
   enabled: boolean;
 }
 /** What macOS must grant the app before it can see and operate other apps. */
