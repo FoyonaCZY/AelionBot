@@ -3,11 +3,20 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
+import { createServer, request as httpRequest } from 'node:http';
+import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { HostComputer } from '../electron/core/host/host';
 import { Interactions, InteractionDenied, respondToInteraction } from '../electron/core/agent/interactions';
 import { applyHostPatch, parsePatch, applyHunks, VM_PATCH_SCRIPT } from '../electron/core/tools/multi-patch';
-import { WebTools, extractWebPage, publicWebUrl, publicAddress, fakeIpAddress } from '../electron/core/tools/web-tools';
+import {
+  WebTools,
+  extractWebPage,
+  publicWebUrl,
+  publicAddress,
+  fakeIpAddress,
+  pinnedLookup,
+} from '../electron/core/tools/web-tools';
 import { discoverTools } from '../electron/core/tools/tool-discovery';
 import { CodeOrchestrator } from '../electron/core/tools/code-orchestrator';
 import { TerminalSessions } from '../electron/core/tools/terminal-sessions';
@@ -184,6 +193,45 @@ test('web requests reject private addresses, credentialed URLs, non-HTTP schemes
   assert.equal(fakeIpAddress('198.20.0.9'), false);
   assert.equal(fakeIpAddress('10.0.0.1'), false);
   assert.equal(fakeIpAddress('::1'), false);
+});
+test('pinnedLookup preserves all validated addresses for autoSelectFamily IPv6-to-IPv4 fallback', async (t) => {
+  const server = createServer((_req, res) => res.end('ok-v4'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as { port: number };
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+
+  const addresses = [
+    { address: '::1', family: 6 },
+    { address: '127.0.0.1', family: 4 },
+  ];
+  const lookup = pinnedLookup(addresses);
+  const allResult = await new Promise<Array<{ address: string; family: number }>>((resolve, reject) =>
+    lookup('cdn.example', { all: true }, (err, list) => (err ? reject(err) : resolve(list))),
+  );
+  assert.deepEqual(allResult, addresses);
+  const v4Only = await new Promise<Array<{ address: string; family: number }>>((resolve, reject) =>
+    lookup('cdn.example', { family: 4, all: true }, (err, list) => (err ? reject(err) : resolve(list))),
+  );
+  assert.deepEqual(v4Only, [{ address: '127.0.0.1', family: 4 }]);
+
+  const body = await new Promise<string>((resolve, reject) => {
+    const req = httpRequest(
+      new URL(`http://cdn.example:${port}/`),
+      { autoSelectFamily: true, lookup } as Parameters<typeof httpRequest>[1],
+      (res) => {
+        let text = '';
+        res.on('data', (chunk) => (text += chunk));
+        res.on('end', () => resolve(text));
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+  assert.equal(body, 'ok-v4');
 });
 test('tool discovery searches beyond the first MCP page and never enables disabled services', async () => {
   let checked = '';

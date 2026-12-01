@@ -46,7 +46,7 @@ const REPLY_FULL = `本次回复的附件已满（每条消息最多 ${ATTACHMEN
 
 /** Tells the model a file it made is kept but did not fit in the reply, so it neither stops nor makes it again. */
 export const replyFull = (file: { id: string }) =>
-  `${REPLY_FULL}，这个文件没有附在回复里，但已经做好并保存为附件 ${file.id}，不要重新生成；需要时用 attachment_save 存到工作电脑。`;
+  `${REPLY_FULL}，这个文件没有附在回复里，但已经做好并保存为附件 ${file.id}，不要重新生成；需要时用 attachment_save 存到工作目录（本机可传 location=host 和 path）。`;
 
 /** Resolves the attachments of an outgoing collaboration message into attachment ids. */
 export async function forwardAttachments({ bot, args, name, signal, runId, deps }: ToolContext) {
@@ -76,8 +76,31 @@ export async function forwardAttachments({ bot, args, name, signal, runId, deps 
 export const ATTACHMENT_HANDLERS: Record<string, ToolHandler> = {
   attachment_read: ({ bot, args, deps }) =>
     deps.attachments.read(bot.id, requiredText(args, 'attachmentId', 100), Number(args.offset) || 0),
-  attachment_save: ({ bot, args, signal, deps }) =>
-    deps.attachments.materialize(bot.id, requiredText(args, 'attachmentId', 100), signal),
+  attachment_save: async ({ bot, args, signal, runId, workspace, deps }) => {
+    const id = requiredText(args, 'attachmentId', 100);
+    if (args.location !== undefined && args.location !== 'vm' && args.location !== 'host')
+      throw new Error('location 必须是 vm 或 host');
+    if (args.location === 'vm' && args.path !== undefined)
+      throw new Error('保存到工作电脑时不支持自定义 path，会统一保存到工作电脑的 attachments 目录');
+    const vmReady = deps.vm?.state?.status === 'ready' && !deps.vm.state.maintenance;
+    const hostAvailable = Boolean(deps.host && deps.interactions);
+    const useHost =
+      args.location === 'host' ||
+      (args.location === undefined && (args.path !== undefined || (!vmReady && hostAvailable)));
+    if (useHost) {
+      if (!deps.host || !deps.interactions) throw new Error('本机文件操作尚未启用');
+      const file = deps.attachments.forBot(bot.id, [id])[0],
+        bytes = deps.attachments.bytes(id);
+      return deps.host.saveAttachment(
+        bot.id,
+        runId,
+        { id, name: file.name, bytes, path: args.path, overwrite: args.overwrite, reason: args.reason },
+        signal,
+        workspace,
+      );
+    }
+    return deps.attachments.materialize(bot.id, id, signal);
+  },
   message_attach: async ({ bot, args, signal, runId, deps }) => {
     const run = deps.store.data.runs.find((run) => run.id === runId && run.status === 'running');
     if (!run || deps.runUpdated(runId)) throw new InputUpdated();

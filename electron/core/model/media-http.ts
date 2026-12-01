@@ -1,6 +1,7 @@
 import { translate } from '../../../shared/i18n';
 import { ATTACHMENT_LIMITS } from '../../../shared/types/attachment-types';
 import { AppError } from '../../../shared/errors';
+import { FileToolError } from '../tools/file-text';
 import { requestPublicBytes } from '../tools/web-tools';
 import { modelFetch } from './model-http';
 export interface MediaConnection {
@@ -96,7 +97,20 @@ export async function downloadMedia(
     )
       throw new AppError('video.invalid_download', translate('媒体下载地址无效'));
     if (parsed.origin !== origin) {
-      const response = await requestPublicBytes(url, {}, signal, limit, 120000);
+      let response: Awaited<ReturnType<typeof requestPublicBytes>>;
+      try {
+        response = await requestPublicBytes(url, {}, signal, limit, 120000);
+      } catch (error) {
+        if (error instanceof FileToolError) {
+          if (error.code === 'WEB_TOO_LARGE')
+            throw new AppError('video.result_too_large', translate('模型服务返回的数据超过附件大小限制'), {
+              cause: error,
+            });
+          if (['INVALID_URL', 'PRIVATE_NETWORK', 'WEB_REDIRECT_LIMIT'].includes(error.code))
+            throw new AppError('video.invalid_download', error.message, { cause: error });
+        }
+        throw error;
+      }
       if (response.status < 200 || response.status >= 300)
         throw new AppError(
           'video.download_failed',

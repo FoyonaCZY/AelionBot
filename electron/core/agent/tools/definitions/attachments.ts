@@ -9,8 +9,14 @@ export const ATTACHMENT_TOOLS: ToolDefinition[] = [
   ),
   tool(
     'attachment_save',
-    '将已经收到的附件原文件复制到当前 Bot 工作电脑的 attachments 目录。返回真实路径，不覆盖被修改的已有文件。',
-    { attachmentId: string },
+    '将已收到或生成的附件原文件复制到工作目录。支持本机（location=host，可指定相对或绝对 path，省略时存入当前本机工作目录的 attachments 目录）和工作电脑（location=vm，存入工作电脑的 attachments 目录）；省略 location 时优先使用已就绪的工作电脑，工作电脑未启动时自动保存到本机工作目录。返回真实路径，默认不覆盖已有文件。',
+    {
+      attachmentId: string,
+      location: { type: 'string', enum: ['vm', 'host'] },
+      path: string,
+      overwrite: { type: 'boolean' },
+      reason: string,
+    },
     ['attachmentId'],
   ),
   tool(

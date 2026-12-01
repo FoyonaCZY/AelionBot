@@ -11,6 +11,8 @@ import { ContentPolicyError } from '../electron/core/model/model-content-policy'
 import { ArtifactService } from '../electron/core/attachments/artifacts';
 import { Store } from '../electron/core/storage/store';
 import { Harness } from '../electron/core/agent/harness';
+import { HostComputer } from '../electron/core/host/host';
+import { Interactions } from '../electron/core/agent/interactions';
 import { ChatPinQueue } from '../electron/core/agent/chat-pins';
 import { PeerChats } from '../electron/core/peer/peer-chats';
 import { GroupChats } from '../electron/core/group/group-chats';
@@ -531,4 +533,116 @@ test('video contact-sheet observations reach the next model request as actual im
       (message) => message.tool === 'video_frames' && message.screenshotId === id && message.status === 'done',
     ),
   );
+});
+
+test('attachment_save saves original bytes to host workspace when VM is stopped or location=host is requested', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'aelion-attachment-host-'));
+  const workspace = join(dir, 'workspace');
+  mkdirSync(workspace, { recursive: true });
+  const store = new Store(join(dir, 'data'));
+  const bot = store.data.bots[0];
+  store.data.model.model = 'fixture';
+  store.data.model.contextTokens = 64000;
+  const interactions = new Interactions(() => {
+    for (const request of interactions.snapshot())
+      if (request.kind === 'host_permission')
+        queueMicrotask(() => {
+          try {
+            interactions.approve(request.id, true);
+          } catch {}
+        });
+  });
+  const host = new HostComputer(
+    { dataDir: join(dir, 'data'), projectDir: workspace, homeDir: dir, env: { ...process.env } },
+    interactions,
+  );
+  host.setWorkspaceDir(workspace);
+  const vmState = { status: 'stopped' };
+  const vm = {
+    get state() {
+      return vmState;
+    },
+    importAttachment: async () => {
+      throw new Error('VM should not be called');
+    },
+  } as unknown as VmController;
+  const attachments = new Attachments(store, vm);
+  const saved = attachments.importForBot(bot.id, 'midwest_001.png', png);
+  const second = attachments.importForBot(bot.id, 'midwest_001.png', Buffer.concat([png, Buffer.from('extra')]));
+  t.after(() => {
+    host.dispose();
+    interactions.dispose();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // 1. Default call with VM stopped falls back to host <workspace>/attachments/<name>
+  let step = 0;
+  const model = {
+    complete: async () => {
+      step++;
+      if (step === 1) return tool('attachment_save', { attachmentId: saved.id });
+      if (step === 2) return tool('attachment_save', { attachmentId: saved.id });
+      if (step === 3) return tool('attachment_save', { attachmentId: second.id });
+      if (step === 4) {
+        vmState.status = 'ready';
+        return tool('attachment_save', { attachmentId: saved.id, location: 'host', path: 'out/custom.png' });
+      }
+      if (step === 5)
+        return tool('attachment_save', { attachmentId: second.id, location: 'host', path: 'out/custom.png' });
+      if (step === 6)
+        return tool('attachment_save', {
+          attachmentId: second.id,
+          location: 'host',
+          path: 'out/custom.png',
+          overwrite: true,
+        });
+      return answer('已保存到本机');
+    },
+  } as unknown as ModelClient;
+
+  const harness = new Harness(
+    store,
+    vm,
+    model,
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    host,
+    interactions,
+    undefined,
+    attachments,
+  );
+  await harness.run(bot.id, '保存图片');
+  const toolResults = store.data.messages
+    .filter((message) => message.role === 'tool' && message.tool === 'attachment_save')
+    .map((message) => JSON.parse(message.content).result as Record<string, any>);
+  assert.equal(toolResults.length, 6);
+
+  assert.equal(toolResults[0].location, 'host');
+  assert.equal(toolResults[0].written, true);
+  assert.deepEqual(readFileSync(toolResults[0].path), png);
+
+  // Idempotent re-save of identical attachment
+  assert.equal(toolResults[1].path, toolResults[0].path);
+  assert.equal(toolResults[1].written, false);
+
+  // Same filename with different content isolates under attachments/<id>/<name> without overwriting
+  assert.notEqual(toolResults[2].path, toolResults[0].path);
+  assert.ok(toolResults[2].path.includes(second.id));
+  assert.deepEqual(readFileSync(toolResults[0].path), png);
+  assert.deepEqual(readFileSync(toolResults[2].path), Buffer.concat([png, Buffer.from('extra')]));
+
+  // Explicit location=host + custom path works even when VM is ready
+  assert.equal(toolResults[3].location, 'host');
+  assert.equal(toolResults[3].written, true);
+  assert.equal(toolResults[3].size, png.length);
+
+  // Explicit path refuses overwrite unless overwrite=true
+  assert.ok(toolResults[4].error);
+
+  // overwrite=true replaces file cleanly
+  assert.equal(toolResults[5].written, true);
+  assert.deepEqual(readFileSync(join(workspace, 'out', 'custom.png')), Buffer.concat([png, Buffer.from('extra')]));
 });

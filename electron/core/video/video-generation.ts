@@ -1,6 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { ATTACHMENT_LIMITS } from '../../../shared/types/attachment-types';
 import { AppError } from '../../../shared/errors';
+import { transportErrorCodes } from '../agent/request-snapshot';
 import {
   mediaRequest as request,
   mediaJson as json,
@@ -39,6 +40,14 @@ const terminalErrors = new Set([
   'video.invalid_download',
 ]);
 const MAX_POLL_NETWORK_RETRIES = 3;
+function interruptedDetail(error: unknown) {
+  const codes = transportErrorCodes(error);
+  if (codes.length) return '（' + codes.join(', ') + '）';
+  if ((error as { name?: unknown })?.name === 'TimeoutError') return '（请求超时）';
+  const code = (error as { code?: unknown })?.code;
+  if (typeof code === 'string' && /^[A-Z0-9_]{2,48}$/i.test(code)) return '（' + code + '）';
+  return '';
+}
 async function pollRequest(
   spec: { url: string; body?: Record<string, unknown> | FormData; headers?: Record<string, string> },
   headers: Record<string, string>,
@@ -92,6 +101,7 @@ export async function generateVideo(access: VideoAccess, job: VideoJob, signal: 
   if (taskId === '.' || taskId === '..' || /[\u0000-\u001f]/.test(taskId))
     throw new AppError('video.task_invalid', '视频任务 ID 无效');
   const id = encodeURIComponent(taskId);
+  let stage: 'poll' | 'download' = 'poll';
   try {
     for (;;) {
       const response = await pollRequest(plan.poll(id), plan.headers(), budget);
@@ -99,6 +109,7 @@ export async function generateVideo(access: VideoAccess, job: VideoJob, signal: 
       const result = plan.result(data, id);
       const state = String(result.status || '').toLowerCase();
       if (completed.has(state)) {
+        stage = 'download';
         let bytes: Buffer;
         if (result.contentPath) {
           bytes = await download(result.contentPath, budget, origin, plan.headers());
@@ -157,12 +168,18 @@ export async function generateVideo(access: VideoAccess, job: VideoJob, signal: 
     }
   } catch (error) {
     if (signal.aborted || (error instanceof AppError && terminalErrors.has(error.code))) throw error;
+    const detail = error instanceof AppError ? '' : interruptedDetail(error);
+    const headline =
+      error instanceof AppError
+        ? error.message
+        : (stage === 'download' ? '视频已生成但下载中断' : '视频任务查询中断') + detail;
     throw new AppError(
-      error instanceof AppError ? error.code : 'video.interrupted',
-      (error instanceof AppError ? error.message : '视频任务查询中断') +
-        '（taskId: ' +
-        taskId +
-        '）。可以用相同参数和 taskId 查询原任务。',
+      error instanceof AppError
+        ? error.code
+        : stage === 'download'
+          ? 'video.download_interrupted'
+          : 'video.interrupted',
+      headline + '（taskId: ' + taskId + '）。可以用相同参数和 taskId 查询原任务。',
       { cause: error },
     );
   }

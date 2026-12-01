@@ -85,6 +85,26 @@ export interface PublicRequest {
   headers?: Record<string, string>;
   body?: string | Uint8Array;
 }
+export function pinnedLookup(addresses: ReadonlyArray<{ address: string; family: number }>) {
+  return (
+    host: string,
+    options:
+      number | { family?: number; all?: boolean } | ((err: NodeJS.ErrnoException | null, ...args: any[]) => void),
+    done?: (err: NodeJS.ErrnoException | null, ...args: any[]) => void,
+  ) => {
+    const callback = typeof options === 'function' ? options : done!;
+    const family =
+      typeof options === 'number' ? options : typeof options === 'object' && options ? options.family : undefined;
+    const all = typeof options === 'object' && options?.all === true;
+    const matches = family === 4 || family === 6 ? addresses.filter((item) => item.family === family) : [...addresses];
+    if (!matches.length) {
+      callback(Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' }));
+      return;
+    }
+    if (all) callback(null, matches);
+    else callback(null, matches[0].address, matches[0].family);
+  };
+}
 /**
  * One HTTP request to a public address. Every hop is resolved first and refused when any address is local or private,
  * and the connection goes to the address that was checked, so DNS cannot be switched to a local one in between.
@@ -107,7 +127,6 @@ export async function requestPublicBytes(
     combined.throwIfAborted();
     if (!addresses.length || addresses.some((item) => !publicAddress(item.address) && !fakeIpAddress(item.address)))
       throw new FileToolError('PRIVATE_NETWORK', '目标解析到本机或内网地址，已停止请求');
-    const selected = addresses[0];
     const response = await new Promise<{ status: number; headers: Record<string, any>; bytes: Buffer }>(
       (resolve, reject) => {
         const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(
@@ -115,10 +134,10 @@ export async function requestPublicBytes(
           {
             method,
             signal: combined,
-            family: selected.family,
+            autoSelectFamily: true,
             headers: { ...requestHeaders(), ...init.headers },
-            lookup: ((_host: any, _options: any, done: any) => done(null, selected.address, selected.family)) as any,
-          },
+            lookup: pinnedLookup(addresses),
+          } as Parameters<typeof httpsRequest>[1],
           (res) => {
             const chunks: Buffer[] = [];
             let size = 0;

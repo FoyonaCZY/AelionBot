@@ -3,6 +3,7 @@ import { ATTACHMENT_LIMITS } from '../../../shared/types/attachment-types';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -486,6 +487,78 @@ export class HostComputer {
     }
     return this.commitFile(botId, runId, path, content, stamp, signal);
   }
+  async saveAttachment(
+    botId: string,
+    runId: string,
+    args: {
+      id: string;
+      name: string;
+      bytes: Buffer;
+      path?: unknown;
+      overwrite?: unknown;
+      reason?: unknown;
+    },
+    signal: AbortSignal,
+    workspace?: string,
+  ) {
+    if (args.overwrite !== undefined && typeof args.overwrite !== 'boolean') throw new Error('overwrite 必须是布尔值');
+    if (args.bytes.length > ATTACHMENT_LIMITS.fileBytes) throw new AppError('attachment.too_large', '附件超过 100 MB');
+    const overwrite = args.overwrite === true,
+      sha256 = createHash('sha256').update(args.bytes).digest('hex'),
+      explicitPath = args.path !== undefined;
+    const isSymlink = (targetPath: string) => {
+      try {
+        return lstatSync(targetPath).isSymbolicLink();
+      } catch {
+        return false;
+      }
+    };
+    const matchesExisting = (targetPath: string) =>
+      !isSymlink(targetPath) &&
+      existsSync(targetPath) &&
+      statSync(targetPath).isFile() &&
+      statSync(targetPath).size === args.bytes.length &&
+      createHash('sha256').update(readFileSync(targetPath)).digest('hex') === sha256;
+    let rawTarget: string;
+    if (explicitPath) {
+      rawTarget = this.resolveFilePath(args.path, workspace);
+    } else {
+      if (!args.name || /[\\/\u0000-\u001f]/.test(args.name) || args.name === '.' || args.name === '..')
+        throw new AppError('attachment.invalid_path', '附件目标路径无效');
+      const baseDir = join(workspace || this.workspace(botId), 'attachments');
+      const primary = this.path(join(baseDir, args.name));
+      rawTarget =
+        !existsSync(primary) && !isSymlink(primary)
+          ? primary
+          : overwrite || matchesExisting(primary)
+            ? primary
+            : this.path(join(baseDir, args.id, args.name));
+    }
+    if (isSymlink(rawTarget)) throw new AppError('file.invalid_target', '不能写入符号链接目标');
+    const path = this.canonical(rawTarget),
+      stamp = this.stamp(path);
+    if (stamp !== 'missing') {
+      if (!statSync(path).isFile()) throw new FileToolError('IS_DIRECTORY', '目标路径不是普通文件');
+      if (!overwrite) {
+        if (explicitPath) throw new AppError('file.exists', '文件已存在；确认内容后使用 overwrite=true');
+        if (!matchesExisting(path)) throw new AppError('file.exists', '已有同名附件文件被修改，未覆盖');
+      }
+    }
+    const reason = approvalReason({ reason: args.reason }, '保存附件到本机工作目录');
+    const summary = `[附件] ${args.name} (${args.bytes.length} bytes, sha256: ${sha256.slice(0, 12)})`;
+    await this.interactions.permission(
+      botId,
+      runId,
+      { operation: 'write_file', reason, path, content: summary, overwrite },
+      signal,
+    );
+    aborted(signal);
+    if (isSymlink(rawTarget) || this.canonical(rawTarget) !== path || this.stamp(path) !== stamp)
+      throw new AppError('file.changed_during_approval', '文件在确认期间发生变化，请重新确认');
+    if (!explicitPath && stamp !== 'missing' && !overwrite)
+      return { path, location: 'host' as const, size: args.bytes.length, sha256, written: false };
+    return this.commitBinaryFile(path, args.bytes, sha256, stamp, signal);
+  }
   async patchFile(
     botId: string,
     runId: string,
@@ -595,6 +668,45 @@ export class HostComputer {
       bytes: Buffer.byteLength(content, 'utf8'),
       written: true,
       sha256,
+    };
+  }
+  private commitBinaryFile(path: string, bytes: Buffer, sha256: string, stamp: string, signal: AbortSignal) {
+    mkdirSync(dirname(path), { recursive: true });
+    const mode = stamp === 'missing' ? undefined : statSync(path).mode;
+    const temporary = join(dirname(path), `.aelion-${randomUUID()}.tmp`);
+    try {
+      writeFileSync(temporary, bytes, { flag: 'wx', ...(mode !== undefined ? { mode } : {}) });
+      if (mode !== undefined && process.platform !== 'win32') chmodSync(temporary, mode);
+      aborted(signal);
+      if (this.canonical(path) !== path || this.stamp(path) !== stamp) throw new Error('文件在写入前发生变化，未覆盖');
+      if (stamp === 'missing')
+        try {
+          linkSync(temporary, path);
+        } catch (error) {
+          if (
+            !['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EXDEV'].includes((error as NodeJS.ErrnoException).code || '')
+          )
+            throw error;
+          try {
+            copyFileSync(temporary, path, constants.COPYFILE_EXCL);
+          } catch (caught) {
+            if ((caught as NodeJS.ErrnoException).code !== 'EEXIST' && existsSync(path))
+              Object.assign(caught as object, { outcomeUnknown: true });
+            throw caught;
+          }
+        }
+      else renameSync(temporary, path);
+    } finally {
+      try {
+        unlinkSync(temporary);
+      } catch {}
+    }
+    return {
+      path,
+      location: 'host' as const,
+      size: bytes.length,
+      sha256,
+      written: true,
     };
   }
   async listDirectory(

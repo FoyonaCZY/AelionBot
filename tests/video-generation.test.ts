@@ -377,3 +377,36 @@ test('video polling retries transient transport errors and keeps terminal output
       !error.message.includes('poll-job'),
   );
 });
+test('video generation separates download interruptions from polling interruptions and reports transport codes', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (u: string, i?: RequestInit) => {
+    const url = new URL(u);
+    if (i?.method === 'POST') return Response.json({ id: 'dl-job' });
+    if (url.pathname === '/result') {
+      throw Object.assign(new TypeError('fetch failed'), {
+        cause: Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' }),
+      });
+    }
+    return Response.json({ status: 'succeeded', content: { video_url: 'https://studio.example/result' } });
+  });
+  await assert.rejects(
+    generateVideo(access('seedance'), { prompt: 'coast' }, AbortSignal.timeout(5000)),
+    (error: unknown) =>
+      error instanceof Error &&
+      (error as { code?: string }).code === 'video.download_interrupted' &&
+      error.message.includes('ETIMEDOUT') &&
+      error.message.includes('dl-job'),
+  );
+});
+test('video generation surfaces invalid cross-origin download targets as terminal video.invalid_download errors', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (_u: string, i?: RequestInit) => {
+    if (i?.method === 'POST') return Response.json({ id: 'ssrf-job' });
+    return Response.json({ status: 'succeeded', content: { video_url: 'https://127.0.0.1/secret.mp4' } });
+  });
+  await assert.rejects(
+    generateVideo(access('seedance'), { prompt: 'coast' }, AbortSignal.timeout(5000)),
+    (error: unknown) =>
+      error instanceof Error &&
+      (error as { code?: string }).code === 'video.invalid_download' &&
+      !error.message.includes('ssrf-job'),
+  );
+});
