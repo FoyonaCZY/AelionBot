@@ -4,8 +4,9 @@ import type { GroupSummary } from '../../shared/types/group-types';
 import type { ChatMessage } from '../../shared/types/core';
 
 /**
- * Keeps a bot conversation pinned to its newest message while the reader stays within 100px of the end.
- * Growth that arrives during a programmatic scroll is absorbed by `stickLock`, so it cannot unpin the view.
+ * Keeps a bot conversation pinned to its newest message while the reader stays within 100px of the end, whatever
+ * makes the page taller. Growth that arrives during a programmatic scroll is absorbed by `stickLock`, so it cannot
+ * unpin the view.
  */
 export function useMessageFollow(input: {
   botId?: string;
@@ -72,10 +73,21 @@ export function useMessageFollow(input: {
       paneHeight.current = pane.scrollHeight;
     };
     anchor.current = undefined;
+    // The pane's items are watched too: a reply that starts thinking or shows its status grows the page without
+    // changing any message's text, and a pinned view should still follow it.
     const observer = new ResizeObserver(onResize);
     observer.observe(pane);
+    for (const item of pane.children) observer.observe(item);
+    const items = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) if (node instanceof Element) observer.observe(node);
+        for (const node of record.removedNodes) if (node instanceof Element) observer.unobserve(node);
+      }
+    });
+    items.observe(pane, { childList: true });
     window.addEventListener('resize', onResize);
     return () => {
+      items.disconnect();
       observer.disconnect();
       window.removeEventListener('resize', onResize);
     };
