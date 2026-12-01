@@ -4031,6 +4031,8 @@ export const en: Record<string, string> = {
   先在时间轴上选中要去静音的片段: 'Select the clip on the timeline to remove silence from first',
   '已去掉 {sec} 秒静音': 'Removed {sec} s of silence',
   这个片段里没有可以去掉的静音: 'There is no silence to remove in this clip',
+  只有视频和音频片段可以去静音: 'Only video and audio clips can have silence removed',
+  '项目刚被修改过，已更新到最新，请再操作一次': 'The project was just changed; it is now up to date, so try again',
   '找出所选片段里没有声音的段落并剪掉，画面和声音一起剪':
     'Cut the silent parts out of the selected clip, picture and sound together',
   有人声时压低背景音乐: 'Lower the music while someone speaks',

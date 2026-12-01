@@ -6,6 +6,7 @@ import { basename, extname, join, resolve } from 'node:path';
 import type { AelionProject } from '@aelionsdk/project-schema';
 import { AppError } from '../../../shared/errors';
 import type { ScreenReference } from '../../../shared/types/core';
+import { sameFootage, soundOfPicture } from '../../../shared/preview/video-clip-sound';
 import {
   VIDEO_ASPECT_DIMENSIONS,
   type VideoAspectPreset,
@@ -109,9 +110,10 @@ function canvasForMedia(
   probe: Pick<VideoMediaProbe, 'width' | 'height' | 'fps'> | undefined,
 ): Pick<VideoProjectCreateInput, 'aspect' | 'width' | 'height' | 'fps'> {
   if (!probe?.width || !probe.height) return {};
-  // Encoders need even sizes.
-  const width = Math.max(16, Math.min(8192, Math.round(probe.width / 2) * 2));
-  const height = Math.max(16, Math.min(8192, Math.round(probe.height / 2) * 2));
+  // A source larger than the canvas allows is scaled down whole, keeping its shape. Encoders need even sizes.
+  const scale = Math.min(1, 8192 / Math.max(probe.width, probe.height));
+  const width = Math.max(16, Math.round((probe.width * scale) / 2) * 2);
+  const height = Math.max(16, Math.round((probe.height * scale) / 2) * 2);
   const aspect =
     ASPECT_PRESETS.find((key) => {
       const preset = VIDEO_ASPECT_DIMENSIONS[key];
@@ -121,38 +123,78 @@ function canvasForMedia(
   return { aspect, width, height, ...(fps ? { fps } : {}) };
 }
 
+type EditOperation = VideoEditRequest['operations'][number];
+
+/** Edits that change where or what a video's picture plays, which its sound has to follow to stay in sync. */
+const FOLLOWED_BY_SOUND = new Set<EditOperation['op']>([
+  'split_clip',
+  'trim_clip',
+  'delete_clip',
+  'replace_asset',
+  'remove_silence',
+]);
+
 /**
- * A video's picture and its sound sit on two tracks as two clips of the same asset at the same place. Removing silence
- * from one of them also removes it from the other, so they stay in sync.
+ * A video's picture and its sound sit on two tracks as two clips of the same asset at the same place (see
+ * sameFootage). Edits made to the picture are made to its sound right after, so the two stay in sync: cutting,
+ * trimming, deleting and replacing it, its speed, and removing silence (from either one). The picture has no sound of
+ * its own, so its volume, pan and fades, and their keyframes, go to its sound. A request that already makes the same
+ * edit to the sound itself is left as it is.
  */
-function withSilencePartners(
+function withSoundPartners(
   operations: VideoEditRequest['operations'],
   project: () => VideoProjectDetail,
 ): VideoEditRequest['operations'] {
-  if (!operations.some((op) => op.op === 'remove_silence')) return operations;
-  const clips = project().tracks.flatMap((track) => track.clips.map((clip) => ({ ...clip, trackId: track.id })));
-  const targeted = new Set(operations.flatMap((op) => (op.op === 'remove_silence' ? [op.clipId] : [])));
-  const partners: VideoEditRequest['operations'] = [];
+  if (!operations.some((op) => FOLLOWED_BY_SOUND.has(op.op) || op.op === 'set_clip_style' || op.op === 'set_keyframes'))
+    return operations;
+  const { tracks, assets } = project();
+  const clips = tracks.flatMap((track) => track.clips);
+  const clipOf = (op: EditOperation) => ('clipId' in op ? clips.find((clip) => clip.id === op.clipId) : undefined);
+  const made = new Set(operations.flatMap((op) => ('clipId' in op && op.clipId ? [`${op.op}:${op.clipId}`] : [])));
+  const edits: VideoEditRequest['operations'] = [];
   for (const op of operations) {
-    if (op.op !== 'remove_silence') continue;
-    const clip = clips.find((item) => item.id === op.clipId);
-    if (!clip?.assetId) continue;
-    for (const other of clips) {
-      if (
-        targeted.has(other.id) ||
-        other.trackId === clip.trackId ||
-        other.assetId !== clip.assetId ||
-        other.startUs !== clip.startUs ||
-        other.durationUs !== clip.durationUs ||
-        (other.sourceStartUs ?? 0) !== (clip.sourceStartUs ?? 0) ||
-        (other.rate ?? 1) !== (clip.rate ?? 1)
-      )
+    const clip = clipOf(op);
+    const sound = clip && soundOfPicture(tracks, clip);
+    if (op.op === 'set_clip_style') {
+      if (!sound) {
+        edits.push(op);
         continue;
-      targeted.add(other.id);
-      partners.push({ ...op, clipId: other.id });
+      }
+      const { gainDb, pan, fadeInUs, fadeOutUs, ...own } = op;
+      const audio = Object.fromEntries(
+        Object.entries({ gainDb, pan, fadeInUs, fadeOutUs, rate: op.rate }).filter(([, value]) => value !== undefined),
+      );
+      edits.push(own);
+      if (Object.keys(audio).length) edits.push({ op: 'set_clip_style', clipId: sound.id, style: {}, ...audio });
+      continue;
+    }
+    if (op.op === 'set_keyframes') {
+      edits.push(sound && (op.property === 'gain' || op.property === 'pan') ? { ...op, clipId: sound.id } : op);
+      continue;
+    }
+    edits.push(op);
+    if (!clip || !FOLLOWED_BY_SOUND.has(op.op)) continue;
+    const partners =
+      op.op === 'remove_silence' ? clips.filter((other) => sameFootage(other, clip)) : sound ? [sound] : [];
+    for (const partner of partners) {
+      const key = `${op.op}:${partner.id}`;
+      if (made.has(key)) continue;
+      made.add(key);
+      if (op.op === 'split_clip') edits.push({ op: 'split_clip', clipId: partner.id, atUs: op.atUs });
+      else if (op.op === 'replace_asset') {
+        // New footage brings its own sound; a still or a silent video leaves none to play.
+        const asset = assets.find((item) => item.id === op.assetId);
+        edits.push(
+          asset?.kind === 'video' && asset.hasAudio !== false
+            ? { ...op, clipId: partner.id }
+            : { op: 'delete_clip', clipId: partner.id },
+        );
+      } else if (op.op === 'trim_clip' || op.op === 'delete_clip' || op.op === 'remove_silence') {
+        edits.push({ ...op, clipId: partner.id });
+      }
     }
   }
-  return [...operations, ...partners];
+  return edits;
 }
 
 export class VideoStudioService {
@@ -194,12 +236,31 @@ export class VideoStudioService {
     return project;
   }
 
-  /** Canvas matching a source video or image; the default canvas when it cannot be read. */
-  private async canvasFor(source: VideoMediaSourceRef): Promise<ReturnType<typeof canvasForMedia>> {
+  /**
+   * An imported video or sound whose own analysis failed (a long file runs out of time) takes what the first look at
+   * its source found: its length and whether it has sound. Without a length it cannot be placed, so that fails.
+   */
+  private withSourceProbe(
+    projectId: string,
+    asset: VideoAssetInfo,
+    probe: VideoMediaProbe | undefined,
+  ): VideoAssetInfo {
+    if ((asset.kind !== 'video' && asset.kind !== 'audio') || asset.durationUs) return asset;
+    const probed = probe?.durationUs
+      ? this.deps.projects.updateAssetProbe(projectId, asset.id, probe).assets.find((item) => item.id === asset.id)
+      : undefined;
+    if (!probed?.durationUs) {
+      throw new AppError('video.probe_failed', '无法读取这个文件的时长：格式可能不受支持，或视频引擎没有启动');
+    }
+    return probed;
+  }
+
+  /** What a source is, read before it is imported; undefined when it cannot be read. */
+  private async probeSource(source: VideoMediaSourceRef): Promise<VideoMediaProbe | undefined> {
     try {
-      return canvasForMedia(await this.analyzeMedia({ source }));
+      return await this.analyzeMedia({ source });
     } catch {
-      return {};
+      return undefined;
     }
   }
 
@@ -214,20 +275,28 @@ export class VideoStudioService {
     sessionId?: string;
     canvas?: Omit<VideoProjectCreateInput, 'title' | 'botId' | 'sessionId'>;
   }): Promise<VideoProjectDetail> {
-    const { source } = input;
+    const { source, canvas } = input;
+    const probe = await this.probeSource(source);
+    // A chosen aspect sets the canvas shape; the source then only lends its frame rate.
+    const { width: _width, height: _height, aspect: _aspect, ...sourceRate } = canvasForMedia(probe);
+    const fromSource =
+      canvas?.aspect && canvas.aspect !== 'custom' && canvas.width === undefined && canvas.height === undefined
+        ? sourceRate
+        : canvasForMedia(probe);
     const project = this.createProject({
       title: input.title || (source.path ? basename(source.path, extname(source.path)) : 'Video Project'),
       ...(input.botId ? { botId: input.botId } : {}),
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-      ...(await this.canvasFor(source)),
-      ...input.canvas,
+      ...fromSource,
+      ...canvas,
     });
     try {
-      const { asset } = await this.importAsset({
+      const imported = await this.importAsset({
         projectId: project.id,
         source: importSourceFor(source),
         analyze: true,
       });
+      const asset = this.withSourceProbe(project.id, imported.asset, probe);
       const operations: VideoEditRequest['operations'] = [];
       if (asset.kind !== 'audio') {
         operations.push({ op: 'add_clip', trackId: STANDARD_TRACK_IDS.videoMain, assetId: asset.id, startUs: 0 });
@@ -270,12 +339,14 @@ export class VideoStudioService {
   ): Promise<{ asset: VideoAssetInfo; project: VideoProjectDetail }> {
     const imported = await this.deps.projects.importAsset(input);
     if (input.analyze !== false && imported.asset.kind !== 'font' && imported.asset.kind !== 'image-sequence') {
+      const waveform = imported.asset.kind === 'audio' || imported.asset.kind === 'video';
       try {
-        await this.analyzeProjectAsset(input.projectId, imported.asset.id, {
-          includeWaveform: imported.asset.kind === 'audio' || imported.asset.kind === 'video',
-        });
+        await this.analyzeProjectAsset(input.projectId, imported.asset.id, { includeWaveform: waveform });
       } catch {
-        // Non-fatal: import still succeeds even if Chromium engine is unavailable (e.g. headless tests)
+        // The waveform pass reads the whole file and is the part a long one runs out of time on; without it the
+        // asset still learns its length, size and sound. Failing that the import stands, unanalysed (an engine that
+        // is not running, as in headless tests).
+        if (waveform) await this.analyzeProjectAsset(input.projectId, imported.asset.id).catch(() => undefined);
       }
     }
     const project = this.deps.projects.get(input.projectId);
@@ -313,7 +384,7 @@ export class VideoStudioService {
   async editProject(input: VideoEditRequest): Promise<VideoEditResult> {
     const request = {
       ...input,
-      operations: withSilencePartners(input.operations, () => this.getProject(input.projectId)),
+      operations: withSoundPartners(input.operations, () => this.getProject(input.projectId)),
     };
     // Auto-run silence / beat analysis if requested operations rely on probe metadata that hasn't been gathered yet
     const needsSilence = request.operations.some((op) => op.op === 'remove_silence');
@@ -348,11 +419,16 @@ export class VideoStudioService {
             }
           }
         }
+        // The analysis is this edit's own groundwork: a caller that had the latest revision still has it after.
+        const upToDate = request.expectedRevision === undefined || request.expectedRevision === detail.revision;
         for (const assetId of assetIdsToAnalyze) {
           await this.analyzeProjectAsset(request.projectId, assetId, {
             detectSilence: needsSilence,
             detectBeats: needsBeats,
           });
+        }
+        if (upToDate && request.expectedRevision !== undefined) {
+          request.expectedRevision = this.deps.projects.get(request.projectId).revision;
         }
       } catch {
         // Proceed even if engine analysis fails; edit() will emit a clean warning if no silences/beats exist
@@ -840,18 +916,20 @@ export class VideoStudioService {
     }
 
     // For trim / remove_silence: create a temporary project, edit, export, and clean up temp project
+    const probe = await this.probeSource(source);
     const tmpProject = this.deps.projects.create({
       title: `quick-${edit.action}`,
       botId: source.botId,
-      ...(await this.canvasFor(source)),
+      ...canvasForMedia(probe),
     });
     try {
-      const { asset } = await this.importAsset({
+      const imported = await this.importAsset({
         projectId: tmpProject.id,
         source: importSourceFor(source),
         analyze: true,
       });
-      const durationUs = asset.durationUs ?? 3_000_000;
+      const asset = this.withSourceProbe(tmpProject.id, imported.asset, probe);
+      const durationUs = asset.durationUs ?? 0;
       let removedSec: number | undefined;
 
       if (edit.action === 'trim') {

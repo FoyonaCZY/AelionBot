@@ -15,6 +15,7 @@ import type {
 } from '../../shared/types/video-studio-types';
 import { pinNumber } from '../../shared/preview/preview-annotations';
 import { previewTextInput } from '../../shared/preview/preview-shortcuts';
+import { soundOfPicture } from '../../shared/preview/video-clip-sound';
 import { useI18n } from '../i18n';
 import { Icon } from '../ui/Icon';
 import { useSwitchMotion } from '../ui/motion';
@@ -257,6 +258,11 @@ interface DragGesture {
   readonly origStartUs: number;
   readonly origDurationUs: number;
   readonly origSourceStartUs: number;
+  /** The clip's speed: media time per timeline time, which a trimmed head moves its media in-point by. */
+  readonly rate: number;
+  /** How far a trimmed edge can go: the neighbours on a track whose clips may not overlap, and the ends of the media. */
+  readonly minStartUs: number;
+  readonly maxEndUs: number;
   /** Times a dragged edge is held by: the playhead and the edges of the other clips on the track. */
   readonly snapUs: readonly number[];
   clientX: number;
@@ -404,16 +410,17 @@ const StudioTimeline = memo(function StudioTimeline(props: TimelineProps) {
       }
       g.startUs = startUs;
     } else if (g.mode === 'trim-right') {
-      let durationUs = Math.max(MIN_CLIP_US, g.origDurationUs + deltaUs);
+      const maxDurationUs = Math.max(MIN_CLIP_US, g.maxEndUs - g.origStartUs);
+      let durationUs = Math.max(MIN_CLIP_US, Math.min(maxDurationUs, g.origDurationUs + deltaUs));
       const tail = snap(g.origStartUs + durationUs);
-      if (tail !== undefined && tail - g.origStartUs >= MIN_CLIP_US) {
+      if (tail !== undefined && tail - g.origStartUs >= MIN_CLIP_US && tail - g.origStartUs <= maxDurationUs) {
         g.snappedUs = tail;
         durationUs = tail - g.origStartUs;
       }
       g.durationUs = durationUs;
     } else {
       const maxShift = g.origDurationUs - MIN_CLIP_US,
-        minShift = Math.max(-g.origStartUs, -g.origSourceStartUs);
+        minShift = Math.min(0, g.minStartUs - g.origStartUs);
       let shift = Math.max(minShift, Math.min(maxShift, deltaUs));
       const head = snap(g.origStartUs + shift);
       if (head !== undefined && head - g.origStartUs >= minShift && head - g.origStartUs <= maxShift) {
@@ -422,7 +429,10 @@ const StudioTimeline = memo(function StudioTimeline(props: TimelineProps) {
       }
       g.startUs = g.origStartUs + shift;
       g.durationUs = g.origDurationUs - shift;
-      g.sourceStartUs = g.origSourceStartUs + shift;
+      // Media plays at the clip's speed, so the in-point moves by the timeline shift times that speed. A still has no
+      // in-point to move.
+      const media = g.clip.kind === 'video' || g.clip.kind === 'audio';
+      g.sourceStartUs = media ? Math.max(0, Math.round(g.origSourceStartUs + shift * g.rate)) : g.origSourceStartUs;
     }
 
     const style = g.element.style;
@@ -525,6 +535,19 @@ const StudioTimeline = memo(function StudioTimeline(props: TimelineProps) {
     const snapUs = [live.current.timeRef.current];
     for (const other of track.clips)
       if (other.id !== clip.id) snapUs.push(other.startUs, other.startUs + other.durationUs);
+    const rate = clip.rate ?? 1,
+      sourceStartUs = clip.sourceStartUs || 0,
+      media = clip.kind === 'video' || clip.kind === 'audio',
+      mediaUs = media ? live.current.project.assets.find((asset) => asset.id === clip.assetId)?.durationUs : undefined;
+    let minStartUs = Math.max(0, media ? clip.startUs - sourceStartUs / rate : 0),
+      maxEndUs = mediaUs ? clip.startUs + (mediaUs - sourceStartUs) / rate : Infinity;
+    if (track.role === 'storyline')
+      for (const other of track.clips) {
+        if (other.id === clip.id) continue;
+        if (other.startUs + other.durationUs <= clip.startUs)
+          minStartUs = Math.max(minStartUs, other.startUs + other.durationUs);
+        if (other.startUs >= clip.startUs + clip.durationUs) maxEndUs = Math.min(maxEndUs, other.startUs);
+      }
     gesture.current = {
       mode: !grip ? 'move' : grip.classList.contains('is-left') ? 'trim-left' : 'trim-right',
       clip,
@@ -535,7 +558,10 @@ const StudioTimeline = memo(function StudioTimeline(props: TimelineProps) {
       startScrollLeft: live.current.scrollRef.current?.scrollLeft ?? 0,
       origStartUs: clip.startUs,
       origDurationUs: clip.durationUs,
-      origSourceStartUs: clip.sourceStartUs || 0,
+      origSourceStartUs: sourceStartUs,
+      rate,
+      minStartUs: Math.round(minStartUs),
+      maxEndUs: Number.isFinite(maxEndUs) ? Math.round(maxEndUs) : Infinity,
       snapUs,
       clientX: event.clientX,
       active: false,
@@ -906,13 +932,16 @@ function ClipInspector({
   const { t } = useI18n();
   const clipId = clip.id,
     textual = clip.kind === 'text' || clip.kind === 'caption',
-    visual = clip.kind === 'video' || clip.kind === 'image',
-    audible = clip.kind === 'audio' || clip.kind === 'video';
+    visual = clip.kind === 'video' || clip.kind === 'image';
+  // A video's sound is a clip of its own on an audio track: its volume and fades show here, and edits sent for the
+  // picture are carried over to it.
+  const sound = clip.kind === 'audio' ? clip : soundOfPicture(project.tracks, clip),
+    audible = Boolean(sound);
   const values = () => ({
     text: clip.text || '',
     fontSize: clip.textStyle?.fontSizePx ?? 48,
     color: clip.textStyle?.fill || '#ffffff',
-    gainDb: clip.gainDb ?? 0,
+    gainDb: sound?.gainDb ?? 0,
   });
   const [text, setText] = useState(() => values().text);
   const [fontSize, setFontSize] = useState(() => String(values().fontSize));
@@ -931,7 +960,7 @@ function ClipInspector({
     setFontSize(String(next.fontSize));
     setColor(next.color);
     setGainDb(next.gainDb);
-  }, [clip.text, clip.textStyle?.fontSizePx, clip.textStyle?.fill, clip.gainDb]);
+  }, [clip.text, clip.textStyle?.fontSizePx, clip.textStyle?.fill, sound?.gainDb]);
 
   /** Sends whichever drafts differ from what the project last confirmed. */
   const commitDrafts = (override?: Partial<typeof draft.current>) => {
@@ -982,8 +1011,8 @@ function ClipInspector({
         </option>
       ),
     );
-  const fadeIn = fadeSeconds(clip.fadeInUs),
-    fadeOut = fadeSeconds(clip.fadeOutUs),
+  const fadeIn = fadeSeconds(sound?.fadeInUs),
+    fadeOut = fadeSeconds(sound?.fadeOutUs),
     rate = clip.rate ?? 1;
 
   return (
@@ -1885,9 +1914,22 @@ export function VideoStudioWorkbench({ projectId, name }: { projectId: string; n
           if (result.warnings?.length && !options?.quiet) showNotice(result.warnings[0]!, 'error', true);
           return result;
         } catch (err) {
-          if (projectRef.current?.id === targetProjectId) {
-            setStatusError(previewErrorText(err));
-          }
+          if (projectRef.current?.id !== targetProjectId) return;
+          // The edit may have met a project the Bot changed meanwhile: show what it holds now, so the next edit starts
+          // from there instead of failing the same way until the next poll.
+          const latest = await window.aelion.videoProjectGet(targetProjectId).catch(() => undefined);
+          const current = projectRef.current;
+          if (latest && current?.id === targetProjectId && isNewerRevision(latest.revision, current.revision)) {
+            projectRef.current = latest;
+            setProject(latest);
+            postToPlayer({
+              source: 'aelion-video-host',
+              type: 'load',
+              projectId: latest.id,
+              revision: latest.revision,
+            });
+            setStatusError(t('项目刚被修改过，已更新到最新，请再操作一次'));
+          } else setStatusError(previewErrorText(err));
         } finally {
           inFlightEditsRef.current = Math.max(0, inFlightEditsRef.current - 1);
           setEditBusy(inFlightEditsRef.current > 0);
@@ -1899,7 +1941,7 @@ export function VideoStudioWorkbench({ projectId, name }: { projectId: string; n
       );
       return run;
     },
-    [postToPlayer, showNotice],
+    [postToPlayer, showNotice, t],
   );
 
   // Timeline quick actions.
@@ -1975,6 +2017,10 @@ export function VideoStudioWorkbench({ projectId, name }: { projectId: string; n
       return;
     }
     const { track, clip } = selectedClipInfo;
+    if ((clip.kind !== 'video' && clip.kind !== 'audio') || !clip.assetId) {
+      showNotice(t('只有视频和音频片段可以去静音'), 'hint');
+      return;
+    }
     const length = (detail: VideoProjectDetail) =>
       detail.tracks.find((item) => item.id === track.id)?.clips.reduce((sum, item) => sum + item.durationUs, 0) ?? 0;
     const before = length(project);

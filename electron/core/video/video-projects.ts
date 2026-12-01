@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
-import { normalizeRational, type JsonObject, type JsonValue, type Rational } from '@aelionsdk/core';
+import { AelionError, normalizeRational, type JsonObject, type JsonValue, type Rational } from '@aelionsdk/core';
 import {
   ProjectValidator,
   type AelionProject,
@@ -754,7 +754,8 @@ export class VideoProjects {
 
     let bytes: Buffer | undefined;
     let hostCopyPath: string | undefined;
-    let sourceName: string;
+    // Real file name of the source: kind, MIME and stored extension come from it, never from the display name.
+    let fileName: string;
     let sourceMime: string | undefined;
     let sourcePath: string | undefined;
     let attachmentId: string | undefined;
@@ -777,11 +778,11 @@ export class VideoProjects {
           allowHostFile: true,
         });
         bytes = rendered.bytes;
-        sourceName = input.name?.trim() || `${basename(full, ext)}.png`;
+        fileName = `${basename(full, ext)}.png`;
         sourceMime = 'image/png';
       } else {
         hostCopyPath = full;
-        sourceName = input.name?.trim() || basename(full);
+        fileName = basename(full);
       }
       sourcePath = full;
     } else if (src.kind === 'workspace' || src.kind === 'artifact') {
@@ -797,14 +798,14 @@ export class VideoProjects {
           height: canvasHeight,
         });
         bytes = rendered.bytes;
-        sourceName = input.name?.trim() || rendered.name || `${basename(src.path, ext)}.png`;
+        fileName = rendered.name || `${basename(src.path, ext)}.png`;
         sourceMime = 'image/png';
         sourcePath = src.path;
         if (src.kind === 'artifact') artifactId = `${src.botId}:${src.path}`;
       } else {
         const file = await this.deps.readWorkspaceFile(src.botId, src.path);
         bytes = file.bytes;
-        sourceName = input.name?.trim() || file.name;
+        fileName = file.name;
         sourcePath = file.resolvedPath || src.path;
         if (src.kind === 'artifact') artifactId = `${src.botId}:${src.path}`;
       }
@@ -814,7 +815,7 @@ export class VideoProjects {
       }
       const att = this.deps.readAttachment(src.attachmentId);
       bytes = att.bytes;
-      sourceName = input.name?.trim() || att.name;
+      fileName = att.name;
       sourceMime = att.mime;
       attachmentId = src.attachmentId;
     } else if (src.kind === 'design') {
@@ -830,14 +831,15 @@ export class VideoProjects {
       });
       bytes = rendered.bytes;
       const ext = extname(src.path);
-      sourceName = input.name?.trim() || rendered.name || `${basename(src.path, ext)}.png`;
+      fileName = rendered.name || `${basename(src.path, ext)}.png`;
       sourceMime = 'image/png';
       sourcePath = src.path;
     } else {
       throw new AppError('video.invalid_operation', '不支持的素材来源');
     }
 
-    const { mime, kind } = inferMediaKindAndMime(sourceName, sourceMime);
+    const sourceName = input.name?.trim() || fileName;
+    const { mime, kind } = inferMediaKindAndMime(fileName, sourceMime);
     let sha256: string;
     let byteLength: number;
     if (hostCopyPath) {
@@ -856,6 +858,20 @@ export class VideoProjects {
       (item) => item.sha256 === sha256 && (!input.assetId || item.id === input.assetId),
     );
     if (existingMeta && entry.history.getSnapshot().assets[existingMeta.id]) {
+      // An earlier import may have mistyped the same file, as when its type was guessed from a display name without
+      // an extension; the real file corrects it, so importing it again repairs the asset.
+      if (existingMeta.kind !== kind || existingMeta.mimeType !== mime) {
+        existingMeta.kind = kind;
+        existingMeta.mimeType = mime;
+        entry.history.edit(
+          { label: `Correct type of ${existingMeta.id}`, historyGroup: `asset:${existingMeta.id}` },
+          (tx) => {
+            tx.setField('assets', existingMeta.id, ['kind'], kind);
+            tx.setField('assets', existingMeta.id, ['mimeType'], mime);
+          },
+        );
+        this.persist(entry);
+      }
       if (probe) this.updateAssetProbe(input.projectId, existingMeta.id, probe);
       const refreshed = this.load(input.projectId);
       const detail = this.toDetail(refreshed);
@@ -868,7 +884,7 @@ export class VideoProjects {
       : findUnusedEntityId(snapshot, 'asset');
     assertUnusedEntityId(snapshot, requestedId);
 
-    const rawExt = extname(sourceName).toLowerCase();
+    const rawExt = extname(fileName).toLowerCase();
     const ext = /^\.[a-z0-9]{1,10}$/.test(rawExt)
       ? rawExt
       : kind === 'image'
@@ -902,7 +918,8 @@ export class VideoProjects {
       ...(probeHint ? { probeHint } : {}),
     };
 
-    entry.history.edit({ label: `Import asset ${sourceName}` }, (tx) => {
+    // Its analysis lands in the same step (see updateAssetProbe), so one undo takes back the whole import.
+    entry.history.edit({ label: `Import asset ${sourceName}`, historyGroup: `asset:${requestedId}` }, (tx) => {
       tx.createEntity('assets', requestedId, assetEntity);
     });
 
@@ -937,10 +954,17 @@ export class VideoProjects {
     if (!entry.meta.posterDataUrl && probe.posterDataUrl) {
       entry.meta.posterDataUrl = probe.posterDataUrl;
     }
+    const asset = entry.history.getSnapshot().assets[assetId];
     const probeHint = buildProbeHint(meta.probe);
-    if (probeHint && entry.history.getSnapshot().assets[assetId]) {
-      entry.history.edit({ label: `Update probe for ${assetId}` }, (tx) => {
-        tx.setField('assets', assetId, ['probeHint'], probeHint);
+    const hintChanged = probeHint && JSON.stringify(probeHint) !== JSON.stringify(asset?.probeHint ?? null);
+    // A ".mp4" or ".webm" holding only sound is audio, so it goes on an audio track rather than as a blank picture.
+    const soundOnly = meta.kind === 'video' && meta.probe.hasVideo === false && meta.probe.hasAudio;
+    if (soundOnly) meta.kind = 'audio';
+    // Analysis that only adds silences or beats leaves the document as it is, and so adds no step to undo.
+    if (asset && (hintChanged || soundOnly)) {
+      entry.history.edit({ label: `Update probe for ${assetId}`, historyGroup: `asset:${assetId}` }, (tx) => {
+        if (hintChanged) tx.setField('assets', assetId, ['probeHint'], probeHint);
+        if (soundOnly) tx.setField('assets', assetId, ['kind'], 'audio');
       });
     }
     this.persist(entry);
@@ -972,55 +996,94 @@ export class VideoProjects {
 
     const warnings: string[] = [];
     let applied = 0;
-
-    // Partition runs of undo/redo vs regular atomic edits so a batch of regular ops becomes ONE undo step.
-    let idx = 0;
-    while (idx < request.operations.length) {
-      const current = request.operations[idx]!;
-      if (current.op === 'undo') {
-        try {
-          entry.history.undo();
-          applied += 1;
-        } catch (error) {
-          throw new AppError('video.invalid_operation', `无法撤销：${(error as Error).message}`);
-        }
-        idx += 1;
-        continue;
-      }
-      if (current.op === 'redo') {
-        try {
-          entry.history.redo();
-          applied += 1;
-        } catch (error) {
-          throw new AppError('video.invalid_operation', `无法重做：${(error as Error).message}`);
-        }
-        idx += 1;
-        continue;
-      }
-
-      const batch: VideoEditOperation[] = [];
+    // What this request has done so far, so a later failure can take it back: the request succeeds or changes nothing.
+    const steps: Array<'undo' | 'redo' | 'edit'> = [];
+    try {
+      // Partition runs of undo/redo vs regular atomic edits so a batch of regular ops becomes ONE undo step.
+      let idx = 0;
       while (idx < request.operations.length) {
-        const nextOp = request.operations[idx]!;
-        if (nextOp.op === 'undo' || nextOp.op === 'redo') break;
-        batch.push(nextOp);
-        idx += 1;
-      }
-
-      const label =
-        request.historyLabel || (batch.length === 1 ? `video:${batch[0]!.op}` : `video:batch(${batch.length})`);
-
-      try {
-        entry.history.edit({ label }, (tx) => {
-          const draft = structuredClone(entry.history.getSnapshot()) as AelionProject;
-          for (const op of batch) {
-            this.applyOperationToDraft(draft, tx, entry.meta, op, warnings);
+        const current = request.operations[idx]!;
+        if (current.op === 'undo') {
+          try {
+            entry.history.undo();
+            steps.push('undo');
             applied += 1;
+          } catch (error) {
+            throw new AppError('video.invalid_operation', `无法撤销：${(error as Error).message}`);
           }
-        });
-      } catch (error) {
-        if (error instanceof AppError) throw error;
-        throw new AppError('video.invalid_operation', (error as Error).message);
+          idx += 1;
+          continue;
+        }
+        if (current.op === 'redo') {
+          try {
+            entry.history.redo();
+            steps.push('redo');
+            applied += 1;
+          } catch (error) {
+            throw new AppError('video.invalid_operation', `无法重做：${(error as Error).message}`);
+          }
+          idx += 1;
+          continue;
+        }
+
+        const batch: VideoEditOperation[] = [];
+        while (idx < request.operations.length) {
+          const nextOp = request.operations[idx]!;
+          if (nextOp.op === 'undo' || nextOp.op === 'redo') break;
+          batch.push(nextOp);
+          idx += 1;
+        }
+
+        const label =
+          request.historyLabel || (batch.length === 1 ? `video:${batch[0]!.op}` : `video:batch(${batch.length})`);
+        // Assets whose sound this batch places itself; a video added without it gets its sound added alongside.
+        const tracks = entry.history.getSnapshot().tracks;
+        const soundPlaced = new Set(
+          batch.flatMap((op) =>
+            op.op === 'add_clip' &&
+            (op.kind === 'audio' || op.trackKind === 'audio' || (op.trackId && tracks[op.trackId]?.kind === 'audio'))
+              ? [op.assetId]
+              : [],
+          ),
+        );
+
+        let batchApplied = 0;
+        try {
+          entry.history.edit({ label }, (tx) => {
+            const draft = structuredClone(entry.history.getSnapshot()) as AelionProject;
+            for (const op of batch) {
+              this.applyOperationToDraft(draft, tx, entry.meta, op, warnings, soundPlaced);
+              batchApplied += 1;
+            }
+            dropSeparatedTransitions(draft, tx);
+          });
+          steps.push('edit');
+          applied += batchApplied;
+        } catch (error) {
+          if (error instanceof AppError) throw error;
+          const code = error instanceof AelionError ? error.diagnostics[0]?.code : undefined;
+          // Nothing to change, such as removing silence from a clip without any: the warnings say why.
+          if (code === 'TRANSACTION_EMPTY') continue;
+          const message = (error as Error).message;
+          if (/overlaps .* on exclusive Track/.test(message)) {
+            throw new AppError('video.clip_overlap', '主轨道上的片段不能重叠：这次修改会让片段压到相邻的片段上');
+          }
+          throw new AppError('video.invalid_operation', message);
+        }
       }
+    } catch (error) {
+      const startRevision = entry.history.revision - BigInt(steps.length);
+      for (const step of steps.reverse()) {
+        try {
+          if (step === 'undo') entry.history.redo();
+          else entry.history.undo();
+        } catch {
+          // The history no longer holds the step; the project on disk is still the one before this request.
+        }
+      }
+      // Back where it started, it keeps the revision it had, so a caller holding that revision can carry on.
+      entry.revisionOffset -= entry.history.revision - startRevision;
+      throw error;
     }
 
     this.persist(entry);
@@ -1039,6 +1102,7 @@ export class VideoProjects {
     meta: ProjectMeta,
     op: VideoEditOperation,
     warnings: string[],
+    soundPlaced: ReadonlySet<string> = new Set(),
   ): void {
     const seqId = draft.settings.defaultSequenceId;
     const seq = draft.sequences[seqId]!;
@@ -1286,6 +1350,34 @@ export class VideoProjects {
         track.itemIds.push(clipId);
         tx.createEntity('items', clipId, item as unknown as JsonObject);
         tx.listInsert('tracks', track.id, ['itemIds'], clipId);
+
+        // A video's sound is a clip of its own on the voice track, as when a project starts from a video; without it
+        // the video would play silent.
+        const soundTrack = draft.tracks[STANDARD_TRACK_IDS.audioVoice];
+        if (
+          kind === 'video' &&
+          assetMeta?.probe?.hasAudio &&
+          !soundPlaced.has(op.assetId) &&
+          soundTrack?.kind === 'audio' &&
+          !soundTrack.locked
+        ) {
+          const soundId = findUnusedEntityId(draft, 'clip_audio');
+          const sound: ItemEntity = {
+            id: soundId,
+            trackId: soundTrack.id,
+            type: 'audio',
+            ...(clipName ? { name: clipName.slice(0, 256) } : {}),
+            enabled: true,
+            range: { startUs, durationUs },
+            source: { ...structuredClone(source), stream: { type: 'audio', index: 0 } },
+            audio: { gainDb: 0, pan: 0 },
+            materialInstanceIds: [],
+          };
+          draft.items[soundId] = sound;
+          soundTrack.itemIds.push(soundId);
+          tx.createEntity('items', soundId, sound as unknown as JsonObject);
+          tx.listInsert('tracks', soundTrack.id, ['itemIds'], soundId);
+        }
         break;
       }
 
@@ -1484,6 +1576,8 @@ export class VideoProjects {
           }
         }
         rebindTransitionsForItem(rightId);
+        // The left half is shorter now; a transition into it is fitted to it.
+        rebindTransitionsForItem(item.id);
         break;
       }
 
@@ -1526,12 +1620,18 @@ export class VideoProjects {
         tx.setField('items', item.id, ['source', 'assetId'], op.assetId);
         const nextSourceStart = op.sourceStartUs !== undefined ? safeIntUs(op.sourceStartUs, 'sourceStartUs', 0) : 0;
         const probeDur = meta.assets[op.assetId]?.probe?.durationUs ?? asNum(asObj(newAsset.probeHint)?.durationUs);
-        if (!op.keepDuration && probeDur && probeDur > nextSourceStart) {
-          const nextDur = probeDur - nextSourceStart;
+        // A still has no length of its own (its probe says 1µs): the clip keeps its length.
+        if (!op.keepDuration && String(newAsset.kind) !== 'image' && probeDur && probeDur > nextSourceStart) {
+          // The clip keeps its speed: the new media's length on the timeline is its own length over that speed.
+          const sourceDur = probeDur - nextSourceStart;
+          const nextDur = Math.max(1, Math.round(sourceDur / itemRate(item)));
+          const oldEndUs = item.range.startUs + item.range.durationUs;
           item.range = { startUs: item.range.startUs, durationUs: nextDur };
-          source.sourceRange = { startUs: nextSourceStart, durationUs: nextDur };
+          source.sourceRange = { startUs: nextSourceStart, durationUs: sourceDur };
           tx.setField('items', item.id, ['range', 'durationUs'], nextDur);
-          tx.setField('items', item.id, ['source', 'sourceRange'], { startUs: nextSourceStart, durationUs: nextDur });
+          tx.setField('items', item.id, ['source', 'sourceRange'], { startUs: nextSourceStart, durationUs: sourceDur });
+          makeRoomAfter(draft, tx, item, oldEndUs);
+          rebindTransitionsForItem(item.id);
         } else if (op.sourceStartUs !== undefined) {
           const prevRange = asObj(source.sourceRange);
           const curDur = asNum(prevRange?.durationUs, item.range.durationUs)!;
@@ -1757,6 +1857,17 @@ export class VideoProjects {
         const overlapEnd = Math.min(earlierEnd, later.range.startUs + later.range.durationUs);
         const cutUs = overlapEnd > overlapStart ? Math.round((overlapStart + overlapEnd) / 2) : earlierEnd;
         const startUs = Math.max(0, cutUs - Math.floor(durationUs / 2));
+        // A transition blends two clips at their cut: they have to meet, or come close enough for it to span the gap.
+        const crowded = track.itemIds.some((id) => {
+          const other = id === from.id || id === to.id ? undefined : draft.items[id];
+          return Boolean(other && other.range.startUs >= earlierEnd && other.range.startUs < later.range.startUs);
+        });
+        if (later.range.startUs - earlierEnd > durationUs || crowded) {
+          throw new AppError(
+            'video.clips_not_adjacent',
+            '转场只能加在相邻的两个片段之间：这两个片段中间隔着空白或别的片段',
+          );
+        }
 
         // Guard against overlapping visual transitions in the same sequence
         const kind = track.kind === 'audio' ? 'audio' : 'visual';
@@ -2153,6 +2264,8 @@ export class VideoProjects {
           .filter((item): item is ItemEntity => Boolean(item))
           .sort((a, b) => a.range.startUs - b.range.startUs);
 
+        // A picture's sound moves with it, so they stay in sync; it is found before anything moves.
+        const soundOf = new Map(sortedTargets.map((clip) => [clip.id, soundItemOf(draft, clip)]));
         const prevEndByTrack = new Map<string, number>();
         for (const clip of sortedTargets) {
           let nearest = clip.range.startUs;
@@ -2165,13 +2278,30 @@ export class VideoProjects {
             }
           }
           const track = draft.tracks[clip.trackId];
-          const isExclusive =
-            track?.occupancy === 'exclusive' || (track?.occupancy === undefined && track?.role === 'storyline');
+          const isExclusive = isExclusiveTrack(track);
           const minStart = isExclusive ? (prevEndByTrack.get(clip.trackId) ?? 0) : 0;
           const snappedStart = Math.max(minStart, nearest);
-          if (bestDist <= maxOffsetUs && snappedStart !== clip.range.startUs) {
+          // On a track whose clips may not overlap, a snap that would run into the next clip is left out.
+          const nextStartUs = isExclusive
+            ? Math.min(
+                ...track!.itemIds
+                  .map((id) => draft.items[id])
+                  .filter((other) => other && other.id !== clip.id && other.range.startUs >= clip.range.startUs)
+                  .map((other) => other!.range.startUs),
+              )
+            : Infinity;
+          if (
+            bestDist <= maxOffsetUs &&
+            snappedStart !== clip.range.startUs &&
+            snappedStart + clip.range.durationUs <= nextStartUs
+          ) {
+            const sound = soundOf.get(clip.id);
             clip.range = { startUs: snappedStart, durationUs: clip.range.durationUs };
             tx.setField('items', clip.id, ['range', 'startUs'], snappedStart);
+            if (sound && !soundOf.has(sound.id)) {
+              sound.range = { startUs: snappedStart, durationUs: sound.range.durationUs };
+              tx.setField('items', sound.id, ['range', 'startUs'], snappedStart);
+            }
             rebindTransitionsForItem(clip.id);
           }
           prevEndByTrack.set(clip.trackId, clip.range.startUs + clip.range.durationUs);
@@ -2258,6 +2388,11 @@ export class VideoProjects {
         }
 
         const audio = asObj(item.audio);
+        const soundOnly = op.rate === undefined && !Object.keys(op.style ?? {}).length;
+        const wantsSound = [op.gainDb, op.pan, op.fadeInUs, op.fadeOutUs].some((value) => value !== undefined);
+        if (!audio && soundOnly && wantsSound) {
+          throw new AppError('video.no_sound', `片段没有声音，不能调整音量或淡入淡出：${op.clipId}`);
+        }
         if (audio) {
           if (op.gainDb !== undefined) {
             audio.gainDb = op.gainDb;
@@ -2288,6 +2423,7 @@ export class VideoProjects {
             const rational = rateToRational(op.rate);
             const srcDur = asNum(sourceRange.durationUs, item.range.durationUs)!;
             const nextTimelineDur = Math.max(1, Math.round(srcDur / op.rate));
+            const oldEndUs = item.range.startUs + item.range.durationUs;
             timeMapping.rate = { numerator: rational.numerator, denominator: rational.denominator };
             item.range = { startUs: item.range.startUs, durationUs: nextTimelineDur };
             tx.setField('items', item.id, ['source', 'timeMapping', 'rate'], {
@@ -2295,6 +2431,7 @@ export class VideoProjects {
               denominator: rational.denominator,
             });
             tx.setField('items', item.id, ['range', 'durationUs'], nextTimelineDur);
+            makeRoomAfter(draft, tx, item, oldEndUs);
             rebindTransitionsForItem(item.id);
           }
         }
@@ -2465,29 +2602,32 @@ export class VideoProjects {
       });
 
     const assetUrls: Record<string, string> = {};
-    const assets: VideoAssetInfo[] = Object.values(entry.meta.assets).map((meta) => {
-      const streamUrl = this.assetUrl(entry.meta.id, meta.id);
-      assetUrls[meta.id] = streamUrl;
-      return {
-        id: meta.id,
-        kind: meta.kind,
-        name: meta.name,
-        ...(meta.sourcePath ? { sourcePath: meta.sourcePath } : {}),
-        ...(meta.attachmentId ? { attachmentId: meta.attachmentId } : {}),
-        streamUrl,
-        mimeType: meta.mimeType,
-        byteLength: meta.byteLength,
-        ...(meta.probe?.durationUs !== undefined ? { durationUs: meta.probe.durationUs } : {}),
-        ...(meta.probe?.width !== undefined ? { width: meta.probe.width } : {}),
-        ...(meta.probe?.height !== undefined ? { height: meta.probe.height } : {}),
-        ...(meta.probe?.fps !== undefined ? { fps: meta.probe.fps } : {}),
-        ...(meta.probe?.hasAudio !== undefined ? { hasAudio: meta.probe.hasAudio } : {}),
-        ...(meta.probe?.sampleRate !== undefined ? { sampleRate: meta.probe.sampleRate } : {}),
-        ...(meta.probe?.channels !== undefined ? { channels: meta.probe.channels } : {}),
-        ...(meta.probe?.posterDataUrl ? { posterDataUrl: meta.probe.posterDataUrl } : {}),
-        ...(meta.probe?.waveform ? { waveform: meta.probe.waveform } : {}),
-      };
-    });
+    // An import that was undone is no longer in the document: it is not offered for use.
+    const assets: VideoAssetInfo[] = Object.values(entry.meta.assets)
+      .filter((meta) => project.assets[meta.id])
+      .map((meta) => {
+        const streamUrl = this.assetUrl(entry.meta.id, meta.id);
+        assetUrls[meta.id] = streamUrl;
+        return {
+          id: meta.id,
+          kind: meta.kind,
+          name: meta.name,
+          ...(meta.sourcePath ? { sourcePath: meta.sourcePath } : {}),
+          ...(meta.attachmentId ? { attachmentId: meta.attachmentId } : {}),
+          streamUrl,
+          mimeType: meta.mimeType,
+          byteLength: meta.byteLength,
+          ...(meta.probe?.durationUs !== undefined ? { durationUs: meta.probe.durationUs } : {}),
+          ...(meta.probe?.width !== undefined ? { width: meta.probe.width } : {}),
+          ...(meta.probe?.height !== undefined ? { height: meta.probe.height } : {}),
+          ...(meta.probe?.fps !== undefined ? { fps: meta.probe.fps } : {}),
+          ...(meta.probe?.hasAudio !== undefined ? { hasAudio: meta.probe.hasAudio } : {}),
+          ...(meta.probe?.sampleRate !== undefined ? { sampleRate: meta.probe.sampleRate } : {}),
+          ...(meta.probe?.channels !== undefined ? { channels: meta.probe.channels } : {}),
+          ...(meta.probe?.posterDataUrl ? { posterDataUrl: meta.probe.posterDataUrl } : {}),
+          ...(meta.probe?.waveform ? { waveform: meta.probe.waveform } : {}),
+        };
+      });
 
     const recentExports = this.deps.listExports?.(entry.meta.id);
     return {
@@ -2566,6 +2706,96 @@ function shiftTrackAfter(
       tr.range = { startUs: shifted, durationUs: tr.range.durationUs };
       tx.setField('transitions', tr.id, ['range', 'startUs'], shifted);
     }
+  }
+}
+
+function itemRate(item: ItemEntity): number {
+  const timeMapping = asObj(asObj(item.source)?.timeMapping);
+  const rate = timeMapping?.type === 'linear' ? asObj(timeMapping.rate) : undefined;
+  return rate && typeof rate.numerator === 'number' && typeof rate.denominator === 'number' && rate.denominator
+    ? rate.numerator / rate.denominator
+    : 1;
+}
+
+/** What makes a video's picture and its sound a pair: the same asset at the same place and pace (see sameFootage). */
+function footageKey(item: ItemEntity): string | undefined {
+  const source = asObj(item.source);
+  if (typeof source?.assetId !== 'string') return undefined;
+  const sourceStartUs = asNum(asObj(source.sourceRange)?.startUs, 0);
+  return [source.assetId, item.range.startUs, item.range.durationUs, sourceStartUs, itemRate(item)].join(':');
+}
+
+/** The item playing a video picture's sound, on an audio track. */
+function soundItemOf(draft: AelionProject, picture: ItemEntity): ItemEntity | undefined {
+  const key = picture.type === 'video' ? footageKey(picture) : undefined;
+  if (!key) return undefined;
+  for (const track of Object.values(draft.tracks)) {
+    if (track.kind !== 'audio') continue;
+    for (const id of track.itemIds) {
+      const item = draft.items[id];
+      if (item?.type === 'audio' && footageKey(item) === key) return item;
+    }
+  }
+  return undefined;
+}
+
+function isExclusiveTrack(track: TrackEntity | undefined): boolean {
+  return track?.occupancy === 'exclusive' || (track?.occupancy === undefined && track?.role === 'storyline');
+}
+
+/**
+ * On a track whose clips may not overlap, makes room for a clip that grew from `oldEndUs`: the clips after it move
+ * later by as much as it now covers them, with their transitions and their sound.
+ */
+function makeRoomAfter(draft: AelionProject, tx: TransactionBuilder, item: ItemEntity, oldEndUs: number): void {
+  const track = draft.tracks[item.trackId];
+  if (!track || !isExclusiveTrack(track)) return;
+  const later = track.itemIds
+    .map((id) => draft.items[id])
+    .filter(
+      (other): other is ItemEntity => Boolean(other) && other!.id !== item.id && other!.range.startUs >= oldEndUs,
+    );
+  if (!later.length) return;
+  const nextStartUs = Math.min(...later.map((other) => other.range.startUs));
+  const deltaUs = item.range.startUs + item.range.durationUs - nextStartUs;
+  if (deltaUs <= 0) return;
+  const sounds = later.map((other) => soundItemOf(draft, other)).filter((sound): sound is ItemEntity => Boolean(sound));
+  shiftTrackAfter(draft, tx, track, oldEndUs, deltaUs, item.id);
+  for (const sound of sounds) {
+    sound.range = { startUs: sound.range.startUs + deltaUs, durationUs: sound.range.durationUs };
+    tx.setField('items', sound.id, ['range', 'startUs'], sound.range.startUs);
+  }
+}
+
+/**
+ * A transition blends two clips at the cut between them. One left between clips that no longer meet, after a reorder
+ * or a change of speed, would blend across whatever now sits there, so it goes. A gap it can still span is kept.
+ */
+function dropSeparatedTransitions(draft: AelionProject, tx: TransactionBuilder): void {
+  for (const tr of Object.values(draft.transitions)) {
+    const from = draft.items[tr.fromItemId],
+      to = draft.items[tr.toItemId];
+    const fromEndUs = from ? from.range.startUs + from.range.durationUs : 0;
+    const between = (id: string) => {
+      const other = id === from?.id || id === to?.id ? undefined : draft.items[id];
+      return Boolean(other && to && other.range.startUs < to.range.startUs && other.range.startUs >= fromEndUs);
+    };
+    if (
+      from &&
+      to &&
+      from.trackId === to.trackId &&
+      from.range.startUs <= to.range.startUs &&
+      to.range.startUs - fromEndUs <= tr.range.durationUs &&
+      !draft.tracks[from.trackId]?.itemIds.some(between)
+    )
+      continue;
+    const seq = draft.sequences[tr.sequenceId];
+    if (seq) seq.transitionIds = seq.transitionIds.filter((id) => id !== tr.id);
+    delete draft.transitions[tr.id];
+    delete draft.materialInstances[tr.materialInstanceId];
+    tx.listRemove('sequences', tr.sequenceId, ['transitionIds'], tr.id);
+    tx.deleteEntity('transitions', tr.id);
+    tx.deleteEntity('materialInstances', tr.materialInstanceId);
   }
 }
 

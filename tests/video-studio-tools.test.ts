@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AppError } from '../shared/errors';
-import type { VideoMediaProbe } from '../shared/types/video-studio-types';
+import { soundOfPicture } from '../shared/preview/video-clip-sound';
+import type { VideoEditRequest, VideoMediaProbe, VideoProjectDetail } from '../shared/types/video-studio-types';
 import type { WireMessage } from '../shared/types/core';
 import type { Completion, ModelClient, ToolDefinition } from '../electron/core/model/model';
 import { Store } from '../electron/core/storage/store';
@@ -809,4 +810,214 @@ test('silence removal cuts picture and sound together, and export mastering turn
     operations: [{ op: 'normalize_loudness', remove: true }],
   });
   assert.equal(mastering(off.project), undefined, 'nothing left, so the setting is gone');
+});
+
+test('a video clip passes its volume, fades and speed to its sound, and one without sound says so', async (t) => {
+  const dir = tempDir(t, 'aelion-vid-sound-');
+  const workspace = join(dir, 'workspace');
+  mkdirSync(workspace, { recursive: true });
+  const video = join(workspace, 'stream.mp4');
+  writeFileSync(video, Buffer.from('stream-bytes'));
+  const studio = new VideoStudioService({
+    dataDir: dir,
+    projects: new VideoProjects({ workspaceRoot: () => workspace }),
+    engine: makeFakeEngine(),
+    mediaTokens: new VideoMediaTokenRegistry(),
+    imageDir: join(dir, 'screenshots'),
+  });
+  const project = await studio.createProjectFromMedia({ source: { kind: 'host', path: video } });
+  const clipOn = (detail: typeof project, id: string) => detail.tracks.find((track) => track.id === id)!.clips[0]!;
+  const picture = clipOn(project, 'video-main');
+
+  const faded = await studio.editProject({
+    projectId: project.id,
+    operations: [
+      { op: 'set_clip_style', clipId: picture.id, style: {}, fadeInUs: 500_000, fadeOutUs: 1_000_000 },
+      { op: 'set_clip_style', clipId: picture.id, style: {}, gainDb: -6 },
+    ],
+  });
+  const sound = clipOn(faded.project, 'audio-voice');
+  assert.deepEqual([sound.fadeInUs, sound.fadeOutUs, sound.gainDb], [500_000, 1_000_000, -6]);
+
+  const slowed = await studio.editProject({
+    projectId: project.id,
+    operations: [{ op: 'set_clip_style', clipId: picture.id, style: {}, rate: 0.5 }],
+  });
+  const [slowPicture, slowSound] = [clipOn(slowed.project, 'video-main'), clipOn(slowed.project, 'audio-voice')];
+  assert.equal(slowPicture.durationUs, picture.durationUs * 2);
+  assert.deepEqual([slowSound.rate, slowSound.durationUs], [0.5, slowPicture.durationUs], 'the sound keeps pace');
+
+  await studio.editProject({ projectId: project.id, operations: [{ op: 'delete_clip', clipId: sound.id }] });
+  await assert.rejects(
+    studio.editProject({
+      projectId: project.id,
+      operations: [{ op: 'set_clip_style', clipId: picture.id, style: {}, fadeInUs: 500_000 }],
+    }),
+    (err: unknown) => err instanceof AppError && err.code === 'video.no_sound',
+  );
+});
+
+function studioIn(dir: string, engine = makeFakeEngine()) {
+  const workspace = join(dir, 'workspace');
+  mkdirSync(workspace, { recursive: true });
+  const studio = new VideoStudioService({
+    dataDir: dir,
+    projects: new VideoProjects({ workspaceRoot: () => workspace }),
+    engine,
+    mediaTokens: new VideoMediaTokenRegistry(),
+    imageDir: join(dir, 'screenshots'),
+  });
+  const file = (name: string) => {
+    const path = join(workspace, name);
+    writeFileSync(path, Buffer.from(`${name}-bytes`));
+    return path;
+  };
+  return { studio, file };
+}
+
+const onTrack = (detail: VideoProjectDetail, id: string) => detail.tracks.find((track) => track.id === id)?.clips ?? [];
+
+/** Every shot on the main track has its sound beside it and no shot overlaps the next. */
+function assertInSync(detail: VideoProjectDetail, label: string) {
+  const pictures = [...onTrack(detail, 'video-main')].sort((a, b) => a.startUs - b.startUs);
+  for (const [index, picture] of pictures.entries()) {
+    assert.ok(soundOfPicture(detail.tracks, picture), `${label}: ${picture.id} keeps its sound`);
+    const next = pictures[index + 1];
+    if (next) assert.ok(picture.startUs + picture.durationUs <= next.startUs, `${label}: ${picture.id} overlaps`);
+  }
+  assert.equal(onTrack(detail, 'audio-voice').length, pictures.length, `${label}: no sound is left behind`);
+}
+
+test('a video keeps its sound in step through adding, splitting, speed, ripple delete, trim, replace and snapping', async (t) => {
+  const { studio, file } = studioIn(tempDir(t, 'aelion-vid-sync-'));
+  let project = await studio.createProjectFromMedia({ source: { kind: 'host', path: file('a.mp4') } });
+  for (const [name, startUs] of [
+    ['b.mp4', 5_000_000],
+    ['c.mp4', 10_000_000],
+  ] as const) {
+    const { asset } = await studio.importAsset({ projectId: project.id, source: { kind: 'host', path: file(name) } });
+    project = (
+      await studio.editProject({
+        projectId: project.id,
+        operations: [{ op: 'add_clip', trackId: 'video-main', assetId: asset.id, startUs }],
+      })
+    ).project;
+  }
+  assertInSync(project, 'added videos bring their sound');
+  const [a, b] = [...onTrack(project, 'video-main')].sort((x, y) => x.startUs - y.startUs);
+  const edit = async (label: string, operations: VideoEditRequest['operations']) => {
+    project = (await studio.editProject({ projectId: project.id, expectedRevision: project.revision, operations }))
+      .project;
+    assertInSync(project, label);
+  };
+
+  await edit('split', [{ op: 'split_clip', clipId: b!.id, atUs: 7_000_000 }]);
+  assert.equal(onTrack(project, 'video-main').length, 4);
+  await edit('slow down a shot with others after it', [{ op: 'set_clip_style', clipId: a!.id, style: {}, rate: 0.5 }]);
+  assert.equal(onTrack(project, 'video-main').find((clip) => clip.id === b!.id)?.startUs, 10_000_000);
+  await edit('ripple delete', [{ op: 'delete_clip', clipId: a!.id, ripple: true }]);
+  assert.equal(Math.min(...onTrack(project, 'video-main').map((clip) => clip.startUs)), 0);
+  await edit('trim', [{ op: 'trim_clip', clipId: b!.id, durationUs: 1_000_000 }]);
+  const { asset: longer } = await studio.importAsset({
+    projectId: project.id,
+    source: { kind: 'host', path: file('d.mp4') },
+  });
+  project = studio.getProject(project.id);
+  await edit('replace', [{ op: 'replace_asset', clipId: b!.id, assetId: longer.id }]);
+  const replaced = onTrack(project, 'video-main').find((clip) => clip.id === b!.id)!;
+  assert.equal(soundOfPicture(project.tracks, replaced)?.assetId, longer.id, 'the new footage brings its sound');
+  await edit('snap to beats', [{ op: 'snap_to_beats', maxOffsetUs: 400_000 }]);
+
+  // A request that cuts the sound itself as well is not cut twice.
+  const shot = onTrack(project, 'video-main').find((clip) => clip.id === b!.id)!;
+  const sound = soundOfPicture(project.tracks, shot)!;
+  const at = shot.startUs + Math.round(shot.durationUs / 2);
+  await edit('split both halves at once', [
+    { op: 'split_clip', clipId: shot.id, atUs: at },
+    { op: 'split_clip', clipId: sound.id, atUs: at },
+  ]);
+});
+
+test('an edit with nothing to change, a transition across a gap, a reorder and a failed request', async (t) => {
+  const engine = makeFakeEngine({ probe: { silences: [] } });
+  const { studio, file } = studioIn(tempDir(t, 'aelion-vid-edges-'), engine);
+  let project = await studio.createProjectFromMedia({ source: { kind: 'host', path: file('a.mp4') } });
+  const a = onTrack(project, 'video-main')[0]!;
+
+  const quiet = await studio.editProject({
+    projectId: project.id,
+    expectedRevision: project.revision,
+    operations: [{ op: 'remove_silence', clipId: a.id }],
+  });
+  assert.equal(quiet.revision, project.revision, 'no silence: nothing changes');
+  assert.ok(quiet.warnings?.length, 'and the warning says why');
+
+  const { asset } = await studio.importAsset({ projectId: project.id, source: { kind: 'host', path: file('b.mp4') } });
+  project = (
+    await studio.editProject({
+      projectId: project.id,
+      operations: [{ op: 'add_clip', trackId: 'video-main', assetId: asset.id, startUs: 8_000_000 }],
+    })
+  ).project;
+  const b = onTrack(project, 'video-main').find((clip) => clip.assetId === asset.id)!;
+  await assert.rejects(
+    studio.editProject({
+      projectId: project.id,
+      operations: [{ op: 'set_transition', fromClipId: a.id, toClipId: b.id, preset: 'cross-dissolve' }],
+    }),
+    (err: unknown) => err instanceof AppError && err.code === 'video.clips_not_adjacent',
+  );
+
+  project = (
+    await studio.editProject({
+      projectId: project.id,
+      operations: [
+        { op: 'move_clip', clipId: b.id, startUs: 5_000_000 },
+        { op: 'set_transition', fromClipId: a.id, toClipId: b.id, preset: 'cross-dissolve' },
+      ],
+    })
+  ).project;
+  assert.equal(onTrack(project, 'video-main').find((clip) => clip.id === b.id)?.transitionIn?.preset, 'cross-dissolve');
+  project = (
+    await studio.editProject({
+      projectId: project.id,
+      operations: [{ op: 'move_clip', clipId: a.id, startUs: 20_000_000 }],
+    })
+  ).project;
+  assert.equal(
+    onTrack(project, 'video-main').some((clip) => clip.transitionIn || clip.transitionOut),
+    false,
+    'a transition goes once its clips no longer meet',
+  );
+
+  const before = project;
+  await assert.rejects(
+    studio.editProject({ projectId: project.id, operations: [{ op: 'undo' }, { op: 'delete_clip', clipId: 'nope' }] }),
+    (err: unknown) => err instanceof AppError && err.code === 'video.invalid_operation',
+  );
+  const after = studio.getProject(project.id);
+  assert.deepEqual(
+    [after.revision, onTrack(after, 'video-main').map((clip) => clip.startUs)],
+    [before.revision, onTrack(before, 'video-main').map((clip) => clip.startUs)],
+    'a request that fails part way changes nothing, the undo before it included',
+  );
+});
+
+test('removing silence the first time analyses the clip without tripping its own revision check', async (t) => {
+  const engine = makeFakeEngine();
+  const analyze = engine.analyzeMedia.bind(engine);
+  engine.analyzeMedia = async (payload) => {
+    const probe = await analyze(payload);
+    return payload.detectSilence ? probe : { ...probe, silences: undefined };
+  };
+  const { studio, file } = studioIn(tempDir(t, 'aelion-vid-silence-rev-'), engine);
+  const project = await studio.createProjectFromMedia({ source: { kind: 'host', path: file('talk.mp4') } });
+  const picture = onTrack(project, 'video-main')[0]!;
+  const cut = await studio.editProject({
+    projectId: project.id,
+    expectedRevision: project.revision,
+    operations: [{ op: 'remove_silence', clipId: picture.id }],
+  });
+  assert.equal(onTrack(cut.project, 'video-main').length, 2);
+  assertInSync(cut.project, 'silence removed from picture and sound');
 });

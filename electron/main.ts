@@ -1062,8 +1062,11 @@ async function initialize() {
   videoInspector = new VideoInspector(join(app.getAppPath(), 'assets', 'video-inspector.html'));
   const videoMediaTokens = new VideoMediaTokenRegistry();
   const videoEngine = new VideoEngineWindow(join(__dirname, 'video-engine-preload.cjs'));
+  // Work-computer files come back base64 on the command's stdout, one JS string; 256 MiB (≈358 M base64 chars) stays
+  // well under V8's ~512 M-character string limit, which caps this path far below the importer's 4 GiB.
+  const videoWorkspaceReadBytes = 256 * 1024 * 1024;
   const readWorkspaceFileForVideo = async (botId: string, path: string) => {
-    const bytes = await artifacts.read(botId, path);
+    const bytes = await artifacts.read(botId, path, videoWorkspaceReadBytes);
     const resolvedPath = artifacts.isLocal(botId, path) ? designerFiles.hostPath(botId, path) : undefined;
     return { bytes, name: basename(path), resolvedPath };
   };

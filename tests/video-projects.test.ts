@@ -156,6 +156,66 @@ test('VideoProjects CRUD, asset deduplication, DesignWork HTML->PNG import, and 
   );
 });
 
+test('VideoProjects takes asset kind and MIME from the source file, not the display name', async (t) => {
+  const root = tempDir(t, 'aelion-vid-kind-');
+  const photo = join(root, 'mwe-001_21x9.jpg');
+  writeFileSync(photo, Buffer.from('ffd8ffe000104a464946', 'hex'));
+  const song = join(root, 'Faded Film Rewind [810c0b61].mp3');
+  writeFileSync(song, Buffer.from('494433040000', 'hex'));
+
+  const projects = new VideoProjects({ workspaceRoot: () => root });
+  const proj = projects.create({ botId: 'bot-a', title: 'Montage', aspect: '16:9', fps: 30 });
+
+  const image = await projects.importAsset({
+    projectId: proj.id,
+    source: { kind: 'host', path: photo },
+    name: 'mwe-001',
+  });
+  assert.equal(image.asset.kind, 'image');
+  assert.equal(image.asset.mimeType, 'image/jpeg');
+  assert.equal(image.asset.name, 'mwe-001');
+  assert.ok(projects.resolveAssetPath(proj.id, image.asset.id).path.endsWith('.jpg'));
+
+  const audio = await projects.importAsset({
+    projectId: proj.id,
+    source: { kind: 'host', path: song },
+    name: 'bgm.mp4',
+  });
+  assert.equal(audio.asset.kind, 'audio');
+  assert.equal(audio.asset.mimeType, 'audio/mpeg');
+  assert.ok(projects.resolveAssetPath(proj.id, audio.asset.id).path.endsWith('.mp3'));
+});
+
+test('VideoProjects repairs a mistyped asset when the same file is imported again, and undoes an import in one step', async (t) => {
+  const root = tempDir(t, 'aelion-vid-repair-');
+  const photo = join(root, 'photo.jpg');
+  const bytes = Buffer.from('ffd8ffe000104a464946', 'hex');
+  writeFileSync(photo, bytes);
+  // An attachment saved without an extension or a type: nothing tells what it is.
+  const projects = new VideoProjects({
+    workspaceRoot: () => root,
+    readAttachment: () => ({ bytes, name: 'photo', mime: '' }),
+  });
+  const proj = projects.create({ botId: 'bot-a', title: 'Repair', aspect: '16:9', fps: 30 });
+
+  const unknown = await projects.importAsset({ projectId: proj.id, source: { kind: 'attachment', attachmentId: 'a' } });
+  assert.equal(unknown.asset.kind, 'video');
+  const again = await projects.importAsset({ projectId: proj.id, source: { kind: 'host', path: photo } });
+  assert.equal(again.asset.id, unknown.asset.id);
+  assert.deepEqual([again.asset.kind, again.asset.mimeType], ['image', 'image/jpeg']);
+
+  const song = join(root, 'song.mp3');
+  writeFileSync(song, Buffer.from('494433040000', 'hex'));
+  const imported = await projects.importAsset({ projectId: proj.id, source: { kind: 'host', path: song } });
+  projects.updateAssetProbe(proj.id, imported.asset.id, { durationUs: 4_000_000, hasAudio: true });
+  const undone = projects.edit({ projectId: proj.id, operations: [{ op: 'undo' }] });
+  assert.equal(
+    undone.project.assets.some((asset) => asset.id === imported.asset.id),
+    false,
+    'one undo takes back the import together with its analysis',
+  );
+});
+
 test('VideoProjects executes all 20 edit operations atomically with schema validation and undo/redo', async (t) => {
   const root = tempDir(t, 'aelion-vid-ops-');
   const videoA = join(root, 'a.mp4');
@@ -258,6 +318,14 @@ test('VideoProjects executes all 20 edit operations atomically with schema valid
     ],
   });
   assert.equal(res.applied, 10);
+  const videoSounds = res.project.tracks
+    .find((tr) => tr.id === STANDARD_TRACK_IDS.audioVoice)!
+    .clips.filter((clip) => clip.assetId !== aVoice.id);
+  assert.deepEqual(
+    videoSounds.map((clip) => [clip.assetId, clip.startUs, clip.durationUs]),
+    [[aVid.id, 0, 4_000_000]],
+    'the video with sound brings its sound along; the silent one does not',
+  );
   const mainClips = res.project.tracks.find((tr) => tr.id === STANDARD_TRACK_IDS.videoMain)!.clips;
   assert.equal(mainClips.length, 2);
   assert.equal(mainClips[0]!.effects?.length, 2);
@@ -355,12 +423,14 @@ test('VideoProjects executes all 20 edit operations atomically with schema valid
       { op: 'set_track_audio', trackId: STANDARD_TRACK_IDS.audioBgm, muted: false, solo: false, gainDb: -6 },
       { op: 'set_transition', fromClipId: 'clip_1b', toClipId: 'clip_2', preset: null },
       { op: 'set_effect', clipId: 'clip_1', preset: 'soft-glow', remove: true },
+      { op: 'delete_clip', clipId: 'clip_2', ripple: true },
       { op: 'move_clip', clipId: 'clip_1b', startUs: 2_900_000 },
       { op: 'snap_to_beats', audioClipId: 'clip_bgm', clipIds: ['clip_1b'], maxOffsetUs: 250_000 },
-      { op: 'delete_clip', clipId: 'clip_2', ripple: true },
     ],
   });
-  const voiceClips = res.project.tracks.find((tr) => tr.id === STANDARD_TRACK_IDS.audioVoice)!.clips;
+  const voiceClips = res.project.tracks
+    .find((tr) => tr.id === STANDARD_TRACK_IDS.audioVoice)!
+    .clips.filter((clip) => clip.assetId === aVoice.id);
   assert.equal(voiceClips.length, 2, 'remove_silence splits voice clip around silent gap');
   const seqJson = (res.project.projectJson.sequences as Record<string, any>)[res.project.sequenceId];
   const mastering = seqJson.extensions['aelion.audio.mastering'];
@@ -377,19 +447,23 @@ test('VideoProjects executes all 20 edit operations atomically with schema valid
     res.project.tracks.find((tr) => tr.id === STANDARD_TRACK_IDS.videoMain)!.clips.some((c) => c.id === 'clip_2'),
     false,
   );
+  const voiceover = (detail: typeof res.project) =>
+    detail.tracks
+      .find((tr) => tr.id === STANDARD_TRACK_IDS.audioVoice)!
+      .clips.filter((clip) => clip.assetId === aVoice.id);
   const undone = projects.edit({ projectId: proj.id, operations: [{ op: 'undo' }] });
   assert.equal(undone.project.canRedo, true);
   assert.equal(
     undone.project.tracks.find((tr) => tr.id === STANDARD_TRACK_IDS.videoMain)!.clips.some((c) => c.id === 'clip_2'),
     true,
   );
-  assert.equal(undone.project.tracks.find((tr) => tr.id === STANDARD_TRACK_IDS.audioVoice)!.clips.length, 1);
+  assert.equal(voiceover(undone.project).length, 1);
   const redone = projects.edit({ projectId: proj.id, operations: [{ op: 'redo' }] });
   assert.equal(
     redone.project.tracks.find((tr) => tr.id === STANDARD_TRACK_IDS.videoMain)!.clips.some((c) => c.id === 'clip_2'),
     false,
   );
-  assert.equal(redone.project.tracks.find((tr) => tr.id === STANDARD_TRACK_IDS.audioVoice)!.clips.length, 2);
+  assert.equal(voiceover(redone.project).length, 2);
 });
 
 test('aelion-video:// protocol handler and MediaStreamRegistry serve strict CSP, 206 byte ranges, HEAD, and CORS/CORP', async (t) => {

@@ -6,6 +6,7 @@ import type {
   VideoAspectPreset,
   VideoEditOperation,
   VideoExportFormat,
+  VideoExportJob,
   VideoExportQuality,
   VideoProjectCreateInput,
   VideoProjectDetail,
@@ -93,6 +94,29 @@ function summarizeProjectForModel(project: VideoProjectDetail, includeProjectJso
   };
 }
 
+/** Exports asked to be attached to the chat that were still running when video_export returned: job ID to Bot ID. */
+const pendingDeliveries = new Map<string, string>();
+
+/**
+ * Attaches a completed export to the reply of the run in `context`, as generate_image keeps its files. Files over
+ * 100 MB are not attached and stay at job.outputPath.
+ */
+function deliverExport(
+  context: ToolContext,
+  job: VideoExportJob,
+): { attachmentId?: string; attachedToReply?: boolean } {
+  if (job.status !== 'completed' || !job.outputPath) return {};
+  try {
+    if (statSync(job.outputPath).size > 100 * 1024 * 1024) return {};
+    const { file, attached } = attachToReply(context, basename(job.outputPath), readFileSync(job.outputPath));
+    context.deps.store.save();
+    return { attachmentId: file.id, attachedToReply: attached };
+  } catch {
+    // Export output remains available at job.outputPath
+    return {};
+  }
+}
+
 type MediaSource = Exclude<VideoAssetImportExtendedInput['source'], { kind: 'design' }>;
 
 /** Resolves a tool's attachmentId / path / sourceKind arguments to a media source, asking before reading host files. */
@@ -162,7 +186,7 @@ export const VIDEO_STUDIO_HANDLERS: Record<string, ToolHandler> = {
       ...summarizeProjectForModel(project),
       ...(activated.length ? { activatedTools: activated } : {}),
       message: fromSource
-        ? 'Video project created from the source: the canvas matches its size and frame rate, and it is on the timeline (picture on video-main, sound on audio-voice). Cut picture and sound together (trim_clip, split_clip, delete_clip with ripple) using video_edit, check frames with video_preview_frame, then video_export.'
+        ? 'Video project created from the source: the canvas matches its size and frame rate, and it is on the timeline (picture on video-main, sound on audio-voice). Edit the picture only (trim, split, delete, speed, volume, fades) using video_edit; its sound on audio-voice follows automatically. Check frames with video_preview_frame, then video_export.'
         : 'Video project created. Import assets with video_asset_import, edit timeline with video_edit, visually check frames with video_preview_frame, and open interactively with open_preview(videoProjectId).',
     };
   },
@@ -207,6 +231,7 @@ export const VIDEO_STUDIO_HANDLERS: Record<string, ToolHandler> = {
     return {
       projectId: project.id,
       revision: project.revision,
+      assetId: asset.id,
       asset: {
         id: asset.id,
         kind: asset.kind,
@@ -326,42 +351,36 @@ export const VIDEO_STUDIO_HANDLERS: Record<string, ToolHandler> = {
 
     let job = started;
     if (args.wait !== false) {
-      const waitPromise = studio.waitForExport(started.id);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let onAbort: (() => void) | undefined;
       const timeoutPromise = new Promise<null>((resolve) => {
-        const timer = setTimeout(() => resolve(null), 15_000);
-        const onAbort = () => {
-          clearTimeout(timer);
-          resolve(null);
-        };
+        timer = setTimeout(() => resolve(null), 15_000);
+        onAbort = () => resolve(null);
         signal.addEventListener('abort', onAbort, { once: true });
       });
-      const finished = await Promise.race([waitPromise, timeoutPromise]);
-      if (finished) job = finished;
-      else job = studio.exportStatus(started.id) ?? started;
-    }
-
-    let attachmentId: string | undefined;
-    let attachedToReply = false;
-    if (attachToChat && job.status === 'completed' && job.outputPath) {
       try {
-        const st = statSync(job.outputPath);
-        if (st.size <= 100 * 1024 * 1024) {
-          const bytes = readFileSync(job.outputPath);
-          const { file, attached } = attachToReply(context, basename(job.outputPath), bytes);
-          deps.store.save();
-          attachmentId = file.id;
-          attachedToReply = attached;
-        }
-      } catch {
-        // Export output remains available at job.outputPath
+        const finished = await Promise.race([studio.waitForExport(started.id), timeoutPromise]);
+        job = finished ?? studio.exportStatus(started.id) ?? started;
+      } finally {
+        clearTimeout(timer);
+        if (onAbort) signal.removeEventListener('abort', onAbort);
       }
     }
 
+    const unfinished = job.status === 'queued' || job.status === 'running';
+    // An export that outlasts the wait is attached when video_export_status first sees it completed.
+    if (attachToChat && unfinished) pendingDeliveries.set(job.id, bot.id);
+
     return {
       job,
-      ...(attachmentId ? { attachmentId, attachedToReply } : {}),
-      ...(job.status === 'queued' || job.status === 'running'
-        ? { message: `Export job ${job.id} is ${job.status}. Poll progress with video_export_status.` }
+      ...(attachToChat ? deliverExport(context, job) : {}),
+      ...(job.status === 'failed' ? { isError: true } : {}),
+      ...(unfinished
+        ? {
+            message: `Export job ${job.id} is ${job.status}. Poll progress with video_export_status${
+              attachToChat ? '; the file is attached to your reply once it reports completed' : ''
+            }.`,
+          }
         : job.status === 'completed'
           ? { message: `Export completed: ${job.outputPath}` }
           : { message: `Export ${job.status}: ${job.error || ''}`.trim() }),
@@ -379,6 +398,13 @@ export const VIDEO_STUDIO_HANDLERS: Record<string, ToolHandler> = {
     }
     const status = studio.exportStatus(jobId);
     if (!status) throw new AppError('video.invalid_operation', `未找到导出任务：${jobId}`);
-    return { job: status };
+    const deliverTo = pendingDeliveries.get(jobId);
+    let delivery: ReturnType<typeof deliverExport> = {};
+    if (deliverTo && status.status !== 'queued' && status.status !== 'running') {
+      // Settled: deliver at most once, whatever the outcome.
+      pendingDeliveries.delete(jobId);
+      if (deliverTo === context.bot.id) delivery = deliverExport(context, status);
+    }
+    return { job: status, ...delivery, ...(status.status === 'failed' ? { isError: true } : {}) };
   },
 };

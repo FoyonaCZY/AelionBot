@@ -1,5 +1,6 @@
 import type { AelionProject, LinkGroupEntity } from '@aelionsdk/project-schema';
 import { planTimelineMove } from '@aelionsdk/transaction';
+import { sameFootage } from '../../shared/preview/video-clip-sound';
 import type { VideoProjectDetail } from '../../shared/types/video-studio-types';
 
 /** Where a clip goes. */
@@ -34,14 +35,7 @@ export function planningProject(detail: VideoProjectDetail): AelionProject {
     for (const picture of track.clips) {
       if (picture.kind !== 'video' || !picture.assetId || items[picture.id]?.linkGroupId) continue;
       const sound = sounds.find(
-        (clip) =>
-          !taken.has(clip.id) &&
-          !items[clip.id]?.linkGroupId &&
-          clip.assetId === picture.assetId &&
-          clip.startUs === picture.startUs &&
-          clip.durationUs === picture.durationUs &&
-          (clip.sourceStartUs ?? 0) === (picture.sourceStartUs ?? 0) &&
-          (clip.rate ?? 1) === (picture.rate ?? 1),
+        (clip) => !taken.has(clip.id) && !items[clip.id]?.linkGroupId && sameFootage(clip, picture),
       );
       const pictureItem = items[picture.id],
         soundItem = sound && items[sound.id];

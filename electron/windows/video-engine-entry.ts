@@ -97,15 +97,46 @@ export interface EngineCapabilitiesResult {
   };
 }
 
-const RUNTIME_ASSETS: AelionRuntimeAssets = {
-  rendererWorker: new URL(`/${VIDEO_RUNTIME_DIR}/${VIDEO_RUNTIME_ASSETS.rendererWorker}`, location.href).href,
-  exportWorker: new URL(`/${VIDEO_RUNTIME_DIR}/${VIDEO_RUNTIME_ASSETS.exportWorker}`, location.href).href,
-  sharedAudioWorklet: new URL(`/${VIDEO_RUNTIME_DIR}/${VIDEO_RUNTIME_ASSETS.sharedAudioWorklet}`, location.href).href,
-  transferableAudioWorklet: new URL(
-    `/${VIDEO_RUNTIME_DIR}/${VIDEO_RUNTIME_ASSETS.transferableAudioWorklet}`,
-    location.href,
-  ).href,
-};
+/** Worker and worklet URLs, resolved on use so the module can also be loaded outside the engine page. */
+function runtimeAssets(): AelionRuntimeAssets {
+  const url = (name: string) => new URL(`/${VIDEO_RUNTIME_DIR}/${name}`, location.href).href;
+  return {
+    rendererWorker: url(VIDEO_RUNTIME_ASSETS.rendererWorker),
+    exportWorker: url(VIDEO_RUNTIME_ASSETS.exportWorker),
+    sharedAudioWorklet: url(VIDEO_RUNTIME_ASSETS.sharedAudioWorklet),
+    transferableAudioWorklet: url(VIDEO_RUNTIME_ASSETS.transferableAudioWorklet),
+  };
+}
+
+const STANDARD_FRAME_RATES = [24_000 / 1_001, 24, 25, 30_000 / 1_001, 30, 50, 60_000 / 1_001, 60];
+
+/**
+ * A video track's frame rate from its own frames' presentation times, so a longer audio track does not lower it.
+ * Rates within 0.1% of a standard rate are that rate.
+ */
+export function videoTrackFrameRate(
+  samples: readonly { presentationTimestampUs: number; durationUs: number }[] | undefined,
+): number | undefined {
+  if (!samples?.length) return undefined;
+  let firstUs = Infinity;
+  let lastUs = -Infinity;
+  for (const sample of samples) {
+    firstUs = Math.min(firstUs, sample.presentationTimestampUs);
+    lastUs = Math.max(lastUs, sample.presentationTimestampUs);
+  }
+  // Frame intervals between the first and last frame; a single frame only has its own duration.
+  const measured =
+    samples.length > 1 && lastUs > firstUs
+      ? ((samples.length - 1) * 1_000_000) / (lastUs - firstUs)
+      : samples[0]!.durationUs > 0
+        ? 1_000_000 / samples[0]!.durationUs
+        : undefined;
+  if (measured === undefined || !Number.isFinite(measured)) return undefined;
+  const nearest = STANDARD_FRAME_RATES.reduce((best, rate) =>
+    Math.abs(measured - rate) < Math.abs(measured - best) ? rate : best,
+  );
+  return Number((Math.abs(measured - nearest) <= nearest * 0.001 ? nearest : measured).toFixed(3));
+}
 
 const materialRegistry = new RuntimeMaterialRegistry();
 registerBuiltinVideoMaterials(materialRegistry);
@@ -369,13 +400,7 @@ async function handleAnalyzeMedia(payload: EngineAnalyzeMediaPayload): Promise<V
     const audioTrack = index.tracks.find((t) => t.kind === 'audio');
     const durationUs = index.durationUs;
 
-    let fps: number | undefined;
-    if (videoTrack && !isImage) {
-      const samples = index.samples[videoTrack.id];
-      if (samples && samples.length > 0 && durationUs > 0) {
-        fps = Number(((samples.length * 1_000_000) / durationUs).toFixed(3));
-      }
-    }
+    const fps = videoTrack && !isImage ? videoTrackFrameRate(index.samples[videoTrack.id]) : undefined;
 
     let posterDataUrl: string | undefined;
     let filmstrip: VideoFilmstripFrame[] | undefined;
@@ -492,7 +517,7 @@ async function handleRenderFrames(payload: EngineRenderFramesPayload): Promise<E
   const session = await Aelion.createSession({
     media: provider,
     materials: materialRegistry,
-    runtimeAssets: RUNTIME_ASSETS,
+    runtimeAssets: runtimeAssets(),
     skipAjvCompile: true,
     schemaValidationMode: 'structural',
   });
@@ -687,7 +712,7 @@ async function handleExportProject(
   const session = await Aelion.createSession({
     media: provider,
     materials: materialRegistry,
-    runtimeAssets: RUNTIME_ASSETS,
+    runtimeAssets: runtimeAssets(),
     skipAjvCompile: true,
     schemaValidationMode: 'structural',
   });
@@ -815,7 +840,8 @@ async function handleExportProject(
 }
 
 function bootstrap(): void {
-  const bridge = window.videoEngineBridge;
+  // Only the engine page has the bridge; loading this module anywhere else (tests) does nothing.
+  const bridge = typeof window === 'undefined' ? undefined : window.videoEngineBridge;
   if (!bridge) return;
 
   bridge.onCancel((jobId) => {
