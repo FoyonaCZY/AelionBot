@@ -56,6 +56,7 @@ import { BotTransfer, type BotTransferRequest } from '../bots/BotTransfer';
 import { ArchivedSessions } from './ArchivedSessions';
 import { Presence } from '../ui/Presence';
 import { WhatsNew } from './WhatsNew';
+import { BrowserPairingDialog } from './BrowserPairingDialog';
 
 export default function App() {
   return (
@@ -840,6 +841,11 @@ function AppContent() {
                 }}
                 onNotify={setToast}
               />
+            )}
+          </Presence>
+          <Presence>
+            {state.browser?.pairing && !(modal === 'settings' && settingsTab === 'browser') && (
+              <BrowserPairingDialog pairing={state.browser.pairing} onNotify={setToast} />
             )}
           </Presence>
           <Presence>

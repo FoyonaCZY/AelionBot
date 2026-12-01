@@ -470,6 +470,8 @@ export interface Snapshot {
   userProfile?: import('../chat/user-profile').UserProfile;
   hostPermissionModes?: Record<string, HostPermissionMode>;
   hostComputer?: HostComputerView;
+  /** The user's own browser, through the extension. */
+  browser?: import('./browser-types').BrowserControlView;
   platform?: string;
   workItems?: WorkItem[];
   conversationWorkspaces?: Record<string, string>;
@@ -946,6 +948,10 @@ export interface AelionAPI {
   setHostComputerEnabled(enabled: boolean): Promise<void>;
   /** macOS: reads the system's grants again; with `request`, first opens the system's prompt or settings for it. */
   checkHostComputerPermissions(request?: 'accessibility' | 'screen'): Promise<void>;
+  setBrowserControlEnabled(enabled: boolean): Promise<void>;
+  /** Allows or refuses the browser waiting to connect. */
+  decideBrowserPairing(input: { allow: boolean }): Promise<void>;
+  removeBrowser(id: string): Promise<void>;
   /** Teach by showing: host window list, recording session lifecycle, timeline review and sending to a Bot. */
   teachingListWindows(): Promise<import('./teaching-types').TeachingListWindowsResult>;
   teachingStart(

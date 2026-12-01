@@ -17,7 +17,12 @@ export function writeBlogPages({ output, template, site, logo, posts }) {
     writeFileSync(join(directory, 'index.html'), render({ post }));
   }
   writeFileSync(join(output, '404.html'), render({ notFound: true }));
-  const urls = [{ path: '/' }, { path: '/blog/' }, ...published.map((post) => ({ path: post.url, date: post.date }))];
+  const urls = [
+    { path: '/' },
+    { path: '/browser-extension/' },
+    { path: '/blog/' },
+    ...published.map((post) => ({ path: post.url, date: post.date })),
+  ];
   writeFileSync(
     join(output, 'sitemap.xml'),
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((item) => `<url><loc>${escapeHtml(site.origin + item.path)}</loc>${item.date ? `<lastmod>${item.date}</lastmod>` : ''}</url>`).join('')}</urlset>\n`,

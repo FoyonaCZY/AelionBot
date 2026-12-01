@@ -109,6 +109,7 @@ const operations: Record<string, { label: string; active: string; icon: string }
   request_user_control: { label: '请求人工接管', active: '等待你处理工作电脑', icon: 'computer' },
   computer: { label: '操作电脑', active: '正在操作电脑', icon: 'computer' },
   host_computer: { label: '操作本机应用', active: '正在操作本机应用', icon: 'computer' },
+  browser: { label: '操作浏览器', active: '正在操作浏览器', icon: 'globe' },
   computer_execute: { label: '执行命令', active: '正在执行命令', icon: 'terminal' },
   python_execute: { label: '运行代码', active: '正在运行代码', icon: 'terminal' },
   exec_command: { label: '执行命令', active: '正在执行命令', icon: 'terminal' },
@@ -270,6 +271,27 @@ export function describeTool(
     const action = actions[text(input.action || result.action)];
     label = action ? translate(action) : label;
     detail = text((result.window as Record<string, unknown> | undefined)?.app || input.app);
+  }
+  if (name === 'browser') {
+    const actions: Record<string, string> = {
+      list_tabs: '查看浏览器标签页',
+      open: '打开网页',
+      navigate: '跳转网页',
+      snapshot: '查看网页',
+      read_text: '阅读网页',
+      click: '点击网页',
+      hover: '指向网页元素',
+      type: '在网页中输入',
+      press_key: '按下按键',
+      scroll: '滚动网页',
+      select: '选择选项',
+      wait: '等待网页',
+      batch: '连续操作网页',
+      close_tab: '关闭标签页',
+    };
+    const action = actions[text(input.action || result.action)];
+    label = action ? translate(action) : label;
+    detail = text(result.title || input.url);
   }
   return { label, ...(detail ? { detail } : {}) };
 }
@@ -604,6 +626,7 @@ const RUN_KINDS = [
     one: '运行了 1 条命令',
     many: '运行了 {count} 条命令',
   },
+  { kind: 'browser', test: /^browser$/, one: '操作了 1 次浏览器', many: '操作了 {count} 次浏览器' },
   { kind: 'web', test: /^web_|browser/, one: '浏览了 1 个网页', many: '浏览了 {count} 个网页' },
   {
     kind: 'search',
@@ -632,7 +655,7 @@ const RUN_KINDS = [
 ] as const;
 const OTHER_KIND = { kind: 'other', one: '执行了 1 项其他操作', many: '执行了 {count} 项其他操作' } as const;
 /** Steps that produced a picture the run looked at; screens from operating a computer are left out. */
-const SCREEN_TOOLS = new Set(['computer', 'host_computer', 'request_user_control']);
+const SCREEN_TOOLS = new Set(['computer', 'host_computer', 'request_user_control', 'browser']);
 
 export interface RunOverview {
   /** One entry per kind of work, in the order the run first did it; text reads e.g. "读取了 2 个文件". */

@@ -64,6 +64,8 @@ import { Harness } from './core/agent/harness';
 import { ComputerController } from './core/vm/computer';
 import { translateFor } from '../shared/i18n';
 import { HostDesktop } from './core/host/desktop/host-desktop';
+import { BrowserBridge } from './core/browser/browser-bridge';
+import { BrowserControl } from './core/browser/browser-control';
 import { MacDesktopHelper, WindowsDesktopHelper } from './core/host/desktop/desktop-helper';
 import { TeachingService } from './core/teaching/teaching-service';
 import { ComputerUseOverlay } from './windows/computer-use-overlay';
@@ -153,6 +155,8 @@ let host: HostComputer;
 let commandPermissions: CommandPermissions;
 let hostApprovals: HostApprovals;
 let hostDesktop: HostDesktop | undefined;
+let browserBridge: BrowserBridge | undefined;
+let browserControl: BrowserControl | undefined;
 let teaching: TeachingService | undefined;
 let userTerminals: UserTerminals;
 // Parses host commands for the permission policy only; never executes them.
@@ -298,6 +302,7 @@ function snapshot(): Snapshot {
     commandPermissions: commandPermissions?.list() || [],
     hostPermissionModes: hostApprovals?.modes(),
     hostComputer: hostDesktop?.view(),
+    browser: browserBridge?.view(),
     hostWorkspace: host?.workspaceSettings(),
     liveWork: harness?.liveWork() || [],
   };
@@ -990,6 +995,17 @@ async function initialize() {
       : process.platform === 'darwin' && existsSync(macHelper)
         ? new MacDesktopHelper(macHelper)
         : undefined;
+  /** Stops the chat a run belongs to, the same way its stop button does. */
+  const cancelRun = (botId: string, runId: string) => {
+    const run = store.data.runs.find((item) => item.id === runId),
+      lane = run?.sessionId ?? null;
+    chatPins?.cancel(botId, lane);
+    if (run && !lane) {
+      peerChats?.cancelRun(run);
+      groupChats?.cancelRun(run);
+    }
+    harness.cancel(botId, lane);
+  };
   hostDesktop = new HostDesktop({
     driver: hostDriver,
     imageDir: computer.imageDir,
@@ -1024,14 +1040,7 @@ async function initialize() {
       }),
       // Esc stops the chat that is driving the computer, the same way its stop button does.
       cancel: ({ botId, runId }) => {
-        const run = store.data.runs.find((item) => item.id === runId),
-          lane = run?.sessionId ?? null;
-        chatPins?.cancel(botId, lane);
-        if (run && !lane) {
-          peerChats?.cancelRun(run);
-          groupChats?.cancelRun(run);
-        }
-        harness.cancel(botId, lane);
+        cancelRun(botId, runId);
         hostDesktop?.release(runId);
       },
     }),
@@ -1043,6 +1052,30 @@ async function initialize() {
       : {}),
   });
   generalHarness.setHostDesktop(hostDesktop);
+  browserBridge = new BrowserBridge({
+    settings: {
+      read: () => store.data.browserControl,
+      write: (next) => {
+        store.data.browserControl = next;
+        store.save();
+      },
+    },
+    version: app.getVersion(),
+    changed,
+    // The stop button on the page or in the extension stops the task using the browser.
+    stopped: (tabId) => {
+      for (const { botId, runId } of browserControl?.stoppedRuns(tabId) || []) cancelRun(botId, runId);
+    },
+  });
+  browserControl = new BrowserControl({
+    bridge: browserBridge,
+    permission: (botId, runId, details, signal) => interactions.permission(botId, runId, details, signal),
+    saveImage: imagePreview,
+    botName: (botId) => store.data.bots.find((bot) => bot.id === botId)?.name || 'Bot',
+    translate: (source, values) => translateFor(store.data.language || 'zh-CN', source, values),
+  });
+  generalHarness.setBrowser(browserControl, () => Boolean(browserBridge?.offered));
+  void browserBridge.start();
   designSystems = new DesignSystems(
     join(app.getAppPath(), 'assets', 'design-systems'),
     join(store.dir, 'design-system-cache'),
@@ -1710,6 +1743,9 @@ async function initialize() {
     get hostDesktop() {
       return hostDesktop;
     },
+    get browserBridge() {
+      return browserBridge;
+    },
     get teaching() {
       return teaching;
     },
@@ -1832,6 +1868,7 @@ async function initialize() {
         () => scheduler?.dispose(),
         () => automationWatchers?.dispose(),
         () => automationWebhooks?.stop(),
+        () => browserBridge?.stop(),
         () => automationCode?.dispose(),
         () => greetings?.dispose(),
         () => {

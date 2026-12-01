@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Aurora } from './Aurora';
 import { BenchmarkSection } from './BenchmarkSection';
 import { capabilityCopy } from './capability-content';
 import { homeCopy } from './home-content';
+import { Icon, type IconName } from './Icon';
 import { ComputerArt, DesignArt, GroupChatArt, WorkspaceArt } from './Illustrations';
 import { Mark } from './Mark';
 import { VideoSection } from './VideoSection';
@@ -17,43 +18,9 @@ import {
   readBrowserDownloadHints,
   recommendDownload,
 } from './download-platform.mjs';
+import { useHeaderMenu } from './useHeaderMenu';
 import { useMotionPreference, useSiteMotion } from './useSiteMotion';
 import site from '../site.json';
-
-type IconName = 'arrow' | 'down' | 'up' | 'plus' | 'close' | 'menu' | 'check' | 'windows' | 'mac';
-function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
-  const paths: Record<IconName, ReactNode> = {
-    arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
-    down: <path d="M12 4v15m-6-6 6 6 6-6" />,
-    up: <path d="M12 20V5m-6 6 6-6 6 6" />,
-    plus: <path d="M5 12h14M12 5v14" />,
-    close: <path d="m6 6 12 12M18 6 6 18" />,
-    menu: <path d="M4 8h16M4 16h16" />,
-    check: <path d="m5 12 4 4L19 6" />,
-    windows: <path d="m3 5 8-1v7H3zm10-1 8-1v8h-8zM3 13h8v7l-8-1zm10 0h8v8l-8-1z" fill="currentColor" stroke="none" />,
-    mac: (
-      <>
-        <path d="M6 5h12a1 1 0 0 1 1 1v8H5V6a1 1 0 0 1 1-1z" />
-        <path d="M3 17h18" />
-      </>
-    ),
-  };
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {paths[name]}
-    </svg>
-  );
-}
 
 function downloadLabel(copy: (typeof siteCopy)['zh-CN'], id: string) {
   return id === 'windows-x64' ? copy.downloadWindows : id === 'mac-arm64' ? copy.downloadMacArm : copy.downloadAll;
@@ -108,12 +75,11 @@ function DownloadPanel({ copy }: { copy: (typeof siteCopy)['zh-CN'] }) {
 }
 
 export default function App() {
-  const root = useRef<HTMLDivElement>(null),
-    menuButton = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const motion = useMotionPreference();
   useSiteMotion(root, motion.enabled);
-  const [language, setLanguage] = useState<SiteLanguage>(() => readSiteLanguage() as SiteLanguage),
-    [menuOpen, setMenuOpen] = useState(false);
+  const [language, setLanguage] = useState<SiteLanguage>(() => readSiteLanguage() as SiteLanguage);
+  const { open: menuOpen, setOpen: setMenuOpen, button: menuButton } = useHeaderMenu();
   const copy = siteCopy[language],
     home = homeCopy[language],
     capabilities = capabilityCopy[language],
@@ -143,24 +109,6 @@ export default function App() {
     document.querySelector('meta[property="og:title"]')?.setAttribute('content', document.title);
     document.querySelector('meta[property="og:description"]')?.setAttribute('content', copy.heroDescription);
   }, [language, copy.heroDescription]);
-  useEffect(() => {
-    if (!menuOpen) return;
-    const escape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false);
-        menuButton.current?.focus();
-      }
-    };
-    const outside = (event: PointerEvent) => {
-      if (!(event.target as Element).closest('.site-header')) setMenuOpen(false);
-    };
-    document.addEventListener('keydown', escape);
-    document.addEventListener('pointerdown', outside);
-    return () => {
-      document.removeEventListener('keydown', escape);
-      document.removeEventListener('pointerdown', outside);
-    };
-  }, [menuOpen]);
 
   return (
     <div ref={root} id="top" className="home" data-motion={motion.enabled ? 'on' : 'off'}>
@@ -383,6 +331,7 @@ export default function App() {
               </a>
             ))}
             <a href="#download">{copy.download}</a>
+            <a href={`/browser-extension/?lang=${language}`}>{copy.browserExtension}</a>
           </nav>
           <nav aria-label={home.footerResources}>
             <h3>{home.footerResources}</h3>

@@ -172,6 +172,8 @@ jobs:
           pattern: AelionBot-*
           path: release/downloaded
           merge-multiple: true
+      - name: Build the browser extension
+        run: node scripts/build-browser-extension.mjs --zip release/downloaded/AelionBot-Browser-Extension.zip
       - name: Verify complete release and publish
         env:
           GH_TOKEN: ${{ github.token }}

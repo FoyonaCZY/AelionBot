@@ -57,6 +57,7 @@ import type { LiveWorkItem } from '../../../shared/chat/live-work';
 import { summarizeCommand } from '../../../shared/chat/live-work';
 import { HostComputer } from '../host/host';
 import type { HostComputerResult, HostDesktop } from '../host/desktop/host-desktop';
+import type { BrowserControl } from '../browser/browser-control';
 import { Interactions, InteractionDenied } from './interactions';
 import type { HarnessRunOptions, PeerGateway } from './peer-runtime-types';
 import { groupReplyContent } from '../../../shared/chat/message-envelope';
@@ -144,6 +145,7 @@ export { safeRelativePath, workspacePath } from './tools/validation';
 const HEADLESS_HIDDEN_TOOLS = new Set([
   'computer',
   'host_computer',
+  'browser',
   'python_execute',
   'python_session',
   'request_user_control',
@@ -652,6 +654,21 @@ export class Harness {
   private get offersHostComputer() {
     return Boolean(this.hostDesktop?.enabled && this.host && this.interactions) && !this.headless;
   }
+  private browser?: { control: BrowserControl; offered: () => boolean };
+  /** The user's own browser, through the extension; offered once a browser has been paired. */
+  setBrowser(control: BrowserControl, offered: () => boolean) {
+    this.browser = { control, offered };
+  }
+  /** Decided once per run, so the tool list and the prompt that describes it stay put while it runs. */
+  private readonly browserOffers = new Map<string, boolean>();
+  private offersBrowser(runId: string) {
+    let offered = this.browserOffers.get(runId);
+    if (offered === undefined) {
+      offered = Boolean(this.browser?.offered() && this.interactions) && !this.headless;
+      this.browserOffers.set(runId, offered);
+    }
+    return offered;
+  }
   private design?: DesignWork;
   setDesignWork(design: DesignWork) {
     this.design = design;
@@ -964,6 +981,7 @@ export class Harness {
           scheduling: this.scheduler ? (options.groupOrigin ? 'group' : 'main chat') : undefined,
           computer: Boolean(this.computer),
           hostComputer: this.offersHostComputer,
+          browser: this.offersBrowser(run.id),
           integrations: Boolean(this.integrations),
           headless: this.headless,
           host: Boolean(this.host && this.interactions),
@@ -2132,9 +2150,15 @@ export class Harness {
             }
           }
           if (
-            (['mcp_call', 'attachment_read', 'view_image', 'video_frames', 'video_preview_frame', 'code_exec'].includes(
-              call.function.name,
-            ) ||
+            ([
+              'mcp_call',
+              'attachment_read',
+              'view_image',
+              'video_frames',
+              'video_preview_frame',
+              'code_exec',
+              'browser',
+            ].includes(call.function.name) ||
               call.function.name.startsWith(MCP_NATIVE_PREFIX)) &&
             Array.isArray((output as any)?.images) &&
             display.status === 'done'
@@ -2370,6 +2394,7 @@ export class Harness {
                 (t.function.name !== 'request_user_control' || (this.computer && this.interactions)) &&
                 (t.function.name !== 'computer' || this.computer) &&
                 (t.function.name !== 'host_computer' || this.offersHostComputer) &&
+                (t.function.name !== 'browser' || this.offersBrowser(run.id)) &&
                 (!t.function.name.startsWith('mcp_') || this.integrations) &&
                 (!['skill_file_read', 'skill_materialize', 'skill_patch', 'skill_file_write', 'skill_manage'].includes(
                   t.function.name,
@@ -2512,6 +2537,8 @@ export class Harness {
       this.computer?.release(botId);
     }
     this.hostDesktop?.release(run.id);
+    this.browser?.control.release(run.id);
+    this.browserOffers.delete(run.id);
     try {
       const producedGroupWork =
         options.groupOrigin &&
@@ -2749,6 +2776,7 @@ export class Harness {
       web: this.web,
       computer: this.computer,
       hostDesktop: this.hostDesktop,
+      browser: this.browser?.control,
       integrations: this.integrations,
       host: this.host,
       interactions: this.interactions,

@@ -1,0 +1,75 @@
+.browser-status.is-online {
+  color: light-dark(#1f8a5b, #6fd3a2);
+}
+.browser-install {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 16px !important;
+}
+.browser-install > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+.browser-install strong {
+  font-size: var(--text-control);
+}
+.browser-install p {
+  margin: 6px 0 0;
+  font-size: var(--text-small);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.browser-install > button {
+  flex: none;
+}
+.browser-pairing {
+  margin-top: 12px;
+  padding: 16px !important;
+}
+.browser-request {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.browser-request > svg {
+  flex: none;
+  color: light-dark(#c06a1c, #f0b070);
+}
+.browser-request p {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-control);
+  line-height: 1.6;
+}
+.browser-request-actions {
+  display: flex;
+  gap: 8px;
+}
+.browser-note {
+  margin: 12px 2px 0;
+  font-size: var(--text-small);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.browser-device {
+  justify-content: flex-start !important;
+}
+.browser-device > .settings-row-copy {
+  flex: 1;
+}
+.browser-device > svg {
+  color: var(--text-secondary);
+}
+.browser-pairing-modal .browser-request {
+  flex-wrap: wrap;
+  padding: 4px 0;
+}
+.browser-pairing-modal .browser-request p {
+  flex: 1 1 300px;
+}
+.browser-pairing-modal .browser-request-actions {
+  width: 100%;
+  justify-content: flex-end;
+}

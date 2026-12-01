@@ -116,7 +116,9 @@ for (const file of new Set(files)) {
       !/^website\/public\/blog-media\/(?:[^/]+\/)*[^/]+\.(png|jpe?g|webp|gif)$/i.test(file) &&
       !/^website\/src\/media\/[^/]+\.(mp4|webp)$/i.test(file) &&
       // The phone app's home screen icons.
-      !/^mobile\/public\/[^/]+\.png$/.test(file)
+      !/^mobile\/public\/[^/]+\.png$/.test(file) &&
+      // The browser extension's toolbar icons.
+      !/^browser-extension\/icons\/icon-\d+\.png$/.test(file)
     )
       findings.push({ file, kind: 'unexpected-artifact' });
     continue;

@@ -18,9 +18,12 @@
         "scripts/*.{mjs,ts}",
         "tests/*.test.ts",
         "website/src/blog/client.ts",
+        "website/src/browser-extension.tsx",
         "website/scripts/*.mjs",
         "website/blog/*.mjs",
         "mobile/src/sw.ts",
+        "browser-extension/src/background.ts",
+        "browser-extension/src/popup.ts",
         "relay/src/main.ts"
       ],
       "project": [
@@ -34,6 +37,7 @@
         "website/blog/**/*.mjs",
         "website/tests/**/*.mjs",
         "mobile/src/**/*.{ts,tsx}",
+        "browser-extension/src/**/*.ts",
         "relay/src/**/*.ts"
       ],
       "ignoreDependencies": ["@fontsource-variable/*", "@larksuiteoapi/node-sdk", "@aelionsdk/*", "ajv-formats"]

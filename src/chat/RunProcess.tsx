@@ -168,6 +168,7 @@ const KIND_ICONS: Record<string, string> = {
   write: 'plus',
   command: 'terminal',
   web: 'globe',
+  browser: 'globe',
   search: 'search',
   computer: 'computer',
   generate: 'sparkle',

@@ -1,0 +1,6 @@
+{
+  // The browser extension: a Manifest V3 service worker, its popup, and functions that run inside pages.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": { "types": ["chrome"] },
+  "include": ["src", "../shared/browser"]
+}

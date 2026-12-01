@@ -12,10 +12,14 @@ if (process.env.GITHUB_REF_TYPE !== 'tag' || tag !== `v${pkg.version}`)
 const platforms = process.env.AELION_RELEASE_PLATFORMS || 'all';
 if (!['all', 'windows'].includes(platforms)) throw Error('Invalid release platforms');
 const includeMac = platforms === 'all';
+// The browser extension, built from browser-extension/ by scripts/build-browser-extension.mjs. Its name has no version so
+// that the website can always link to the latest release's copy by this name.
+const extension = 'AelionBot-Browser-Extension.zip';
 const required = [
   `AelionBot-Setup-${pkg.version}-x64.exe`,
   `AelionBot-Setup-${pkg.version}-x64.exe.blockmap`,
   'latest.yml',
+  extension,
 ];
 if (includeMac)
   required.push(

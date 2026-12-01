@@ -7,6 +7,7 @@ import { RuntimeSettings } from '../settings/RuntimeSettings';
 import { UsageSettings } from '../settings/UsageSettings';
 import { SettingsWindow, type SettingsTab } from '../settings/SettingsWindow';
 import { RemoteSettings } from '../settings/RemoteSettings';
+import { BrowserSettings } from '../settings/BrowserSettings';
 import { NotificationSettings } from '../settings/NotificationSettings';
 import { KnowledgeSettings } from '../settings/KnowledgeSettings';
 import { VaultSettings } from '../settings/VaultSettings';
@@ -236,6 +237,7 @@ export function AppModals({
               </>
             )}
             {settingsTab === 'remote' && <RemoteSettings view={state.remote} onNotify={setToast} />}
+            {settingsTab === 'browser' && <BrowserSettings view={state.browser} onNotify={setToast} />}
             {settingsTab === 'data' && <DataSettings onNotify={setToast} />}
             {settingsTab === 'about' && <AboutSettings update={state.updates} onNotify={setToast} />}
           </SettingsWindow>

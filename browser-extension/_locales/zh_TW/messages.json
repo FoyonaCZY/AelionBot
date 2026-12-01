@@ -1,0 +1,102 @@
+{
+  "extName": {
+    "message": "AelionBot"
+  },
+  "extDescription": {
+    "message": "讓 AelionBot 裡的 Bot 在你允許的網站上幫你瀏覽和操作網頁。"
+  },
+  "titleSearching": {
+    "message": "AelionBot：未連線，請開啟 AelionBot"
+  },
+  "titlePairing": {
+    "message": "AelionBot：請在 AelionBot 中允許連線"
+  },
+  "titleConnected": {
+    "message": "AelionBot：已連線"
+  },
+  "titleWorking": {
+    "message": "AelionBot：Bot 正在操作網頁"
+  },
+  "titleRefused": {
+    "message": "AelionBot：連線未建立，點擊查看"
+  },
+  "overlayWorking": {
+    "message": "$BOT$ 正在操作此頁面",
+    "placeholders": {
+      "bot": {
+        "content": "$1"
+      }
+    }
+  },
+  "overlayStop": {
+    "message": "停止"
+  },
+  "popupStatusSearching": {
+    "message": "沒有找到 AelionBot"
+  },
+  "popupHintSearching": {
+    "message": "請在這台電腦上開啟 AelionBot，擴充功能會自動連線。"
+  },
+  "popupStatusPairing": {
+    "message": "等待你在 AelionBot 中允許"
+  },
+  "popupHintPairing": {
+    "message": "切換到 AelionBot 視窗，點擊「允許」即可完成連線。"
+  },
+  "popupStatusConnected": {
+    "message": "已連線 AelionBot"
+  },
+  "popupHintConnected": {
+    "message": "Bot 只會在你允許的網站上操作，網頁上會顯示提示，隨時可以停止。"
+  },
+  "popupStatusDenied": {
+    "message": "連線被拒絕"
+  },
+  "popupHintDenied": {
+    "message": "你在 AelionBot 中拒絕了這個瀏覽器。需要時可以重新連線。"
+  },
+  "popupStatusRevoked": {
+    "message": "這個瀏覽器已被移除"
+  },
+  "popupHintRevoked": {
+    "message": "它已從 AelionBot 的設定中移除。需要時可以重新連線。"
+  },
+  "popupStatusOutdatedExtension": {
+    "message": "擴充功能需要更新"
+  },
+  "popupHintOutdatedExtension": {
+    "message": "請到 AelionBot 官網下載最新版擴充功能，替換後在擴充功能頁面點擊重新載入。"
+  },
+  "popupStatusOutdatedApp": {
+    "message": "AelionBot 需要更新"
+  },
+  "popupHintOutdatedApp": {
+    "message": "這個擴充功能比 AelionBot 新，請先把 AelionBot 更新到最新版。"
+  },
+  "popupStatusDisabled": {
+    "message": "瀏覽器控制已關閉"
+  },
+  "popupHintDisabled": {
+    "message": "在 AelionBot 的 設定 → 瀏覽器 中開啟後會自動連線。"
+  },
+  "popupWorking": {
+    "message": "正在操作"
+  },
+  "popupStopAll": {
+    "message": "全部停止"
+  },
+  "popupReconnect": {
+    "message": "重新連線"
+  },
+  "popupHelp": {
+    "message": "使用說明"
+  },
+  "popupVersion": {
+    "message": "AelionBot $VERSION$",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  }
+}

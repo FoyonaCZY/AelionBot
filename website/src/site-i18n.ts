@@ -10,6 +10,7 @@ export const siteCopy: Record<
   SiteLanguage,
   {
     blog: string;
+    browserExtension: string;
     github: string;
     download: string;
     closeNav: string;
@@ -77,6 +78,7 @@ export const siteCopy: Record<
 > = {
   'zh-CN': {
     blog: '博客',
+    browserExtension: '浏览器插件',
     github: 'GitHub',
     download: '下载应用',
     closeNav: '关闭导航',
@@ -147,6 +149,7 @@ export const siteCopy: Record<
   },
   'zh-TW': {
     blog: '部落格',
+    browserExtension: '瀏覽器擴充功能',
     github: 'GitHub',
     download: '下載應用程式',
     closeNav: '關閉導覽',
@@ -217,6 +220,7 @@ export const siteCopy: Record<
   },
   en: {
     blog: 'Blog',
+    browserExtension: 'Browser extension',
     github: 'GitHub',
     download: 'Download app',
     closeNav: 'Close navigation',

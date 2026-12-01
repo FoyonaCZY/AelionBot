@@ -71,6 +71,7 @@ export const CORE_ACTIVE_TOOLS: ReadonlySet<string> = new Set([
   // Desktop & Python
   'computer',
   'host_computer',
+  'browser',
   'python_execute',
   // Memory, history, knowledge & skill reading
   'memory',

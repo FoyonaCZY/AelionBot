@@ -57,6 +57,7 @@ interface Persisted {
   historyVersions?: Record<string, number>;
   hostPermissionModes?: Record<string, import('../../../shared/types/permission-types').HostPermissionMode>;
   hostComputer?: Partial<import('../../../shared/types/permission-types').HostComputerSettings>;
+  browserControl?: import('../../../shared/types/browser-types').StoredBrowserControl;
   pythonSessions?: PythonSession[];
   fileCheckpoints?: FileCheckpoint[];
   processes?: BackgroundProcess[];

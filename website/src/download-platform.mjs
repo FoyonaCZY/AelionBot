@@ -10,6 +10,11 @@ export function downloadHref(id, repository, version) {
   return `${repository}/releases/download/v${version}/${files[id](version)}`;
 }
 
+/** The browser extension ships with every release; this always points at the latest one's copy. */
+export function browserExtensionHref(repository) {
+  return `${repository}/releases/latest/download/AelionBot-Browser-Extension.zip`;
+}
+
 export function downloadIcon(id) {
   return id === 'windows-x64' ? 'windows' : id === 'mac-arm64' ? 'mac' : 'down';
 }

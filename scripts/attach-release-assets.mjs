@@ -7,10 +7,14 @@ const root = resolve(import.meta.dirname, '..'),
   pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')),
   directory = resolve(process.argv[2] || 'release/downloaded'),
   tag = process.env.RELEASE_TAG || `v${pkg.version}`;
+// The browser extension, built from browser-extension/ by scripts/build-browser-extension.mjs. Its name has no version so
+// that the website can always link to the latest release's copy by this name.
+const extension = 'AelionBot-Browser-Extension.zip';
 const required = [
   `AelionBot-Setup-${pkg.version}-x64.exe`,
   `AelionBot-Setup-${pkg.version}-x64.exe.blockmap`,
   'latest.yml',
+  extension,
 ];
 required.push(
   `AelionBot-${pkg.version}-mac-arm64.dmg`,

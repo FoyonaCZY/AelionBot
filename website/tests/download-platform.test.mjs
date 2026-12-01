@@ -6,6 +6,7 @@ import {
   downloadHref,
   downloadIcon,
   downloadBuilds,
+  browserExtensionHref,
 } from '../src/download-platform.mjs';
 
 const repo = 'https://github.com/FoyonaCZY/AelionBot';
@@ -127,4 +128,8 @@ test('Windows UA without client hints still resolves to the x64 installer', () =
   });
   assert.deepEqual(platform, { os: 'windows', arch: 'x64' });
   assert.equal(recommendDownload(platform).primary, 'windows-x64');
+});
+
+test('the browser extension download always takes the latest release copy', () => {
+  assert.equal(browserExtensionHref(repo), `${repo}/releases/latest/download/AelionBot-Browser-Extension.zip`);
 });

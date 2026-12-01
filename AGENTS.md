@@ -4,6 +4,7 @@ AelionBot 是 Electron 桌面应用：主进程（`electron/`）运行 Bot、模
 
 ## 目录与边界
 
+- `browser-extension/`：浏览器插件（Manifest V3），让 Bot 通过 `browser` 工具操作用户的浏览器；与 app 的协议在 `shared/browser/protocol.ts`，说明见 `browser-extension/README.md`。
 - `shared/`：两个进程共用的代码，不能依赖 React 或 DOM。IPC 频道只在 `shared/ipc.ts` 定义一次，主进程与 preload 按同一契约做类型检查；`electron/ipc/` 按领域注册。
 - `electron/` 不得 import `src/`（oxlint `no-restricted-imports` 会报错），需要共用就移到 `shared/`。
 - `electron/core/` 按领域划分：agent、context、model、tools、vm、designer、group、memory、persona 等。`src/` 按功能划分。

@@ -1,0 +1,208 @@
+/* The browser extension page. Builds on home.css: same tokens, header, pills, FAQ and footer. */
+.ext-hero-card {
+  min-height: 0;
+}
+.ext-hero-inner {
+  position: relative;
+  z-index: 1;
+  padding: clamp(130px, 14vw, 170px) 0 clamp(56px, 6vw, 80px);
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  text-align: center;
+}
+.ext-hero-inner .kicker::after {
+  margin-inline: auto;
+}
+.ext-hero-inner .serif-lead {
+  max-width: 640px;
+}
+.ext-download {
+  margin-top: 8px;
+  gap: 22px;
+}
+.ext-requirements {
+  list-style: none;
+  padding: 20px 0 0;
+  margin: 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--soft);
+}
+.ext-requirements li {
+  display: flex;
+  gap: 10px;
+}
+.ext-requirements svg {
+  flex: none;
+  margin-top: 4px;
+  color: var(--cool);
+}
+
+.ext-points {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-block: 0;
+  padding-block: clamp(64px, 8vw, 110px);
+}
+.ext-points > div {
+  padding: 0 28px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.ext-points > div:first-child {
+  padding-left: 0;
+}
+.ext-points > div + div {
+  border-left: 1px solid var(--line);
+}
+.ext-points dt,
+.ext-section h3 {
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.ext-points dd,
+.ext-guide p,
+.ext-guide li {
+  font-size: 14px;
+  color: var(--soft);
+  line-height: 1.75;
+}
+
+.ext-section {
+  padding-block: clamp(80px, 9vw, 130px);
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: clamp(40px, 6vw, 96px);
+  align-items: start;
+}
+.ext-section > .section-head {
+  position: sticky;
+  top: 110px;
+}
+.ext-guide {
+  display: grid;
+  gap: 40px;
+}
+.ext-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.ext-steps > li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 16px;
+  padding: 26px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ext-steps > li > span {
+  padding-top: 4px;
+  font-size: 12px;
+  color: var(--warm);
+  font-variant-numeric: tabular-nums;
+}
+.ext-steps > li > div {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.ext-step-download {
+  margin-top: 10px;
+  padding: 10px 18px;
+  font-size: 13px;
+}
+.ext-safety li {
+  display: grid;
+  gap: 8px;
+  padding: 22px 0;
+}
+.ext-panel {
+  padding: 26px 28px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: rgba(16, 19, 29, 0.5);
+  display: grid;
+  gap: 12px;
+}
+.ext-panel ol {
+  margin: 4px 0 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 6px;
+}
+.ext-panel ol li::marker {
+  color: var(--warm);
+  font-size: 12px;
+}
+.ext-permissions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 28px;
+  margin-top: 6px;
+}
+.ext-permissions > div {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.ext-permissions dt {
+  font-size: 14px;
+  font-weight: 500;
+}
+.ext-permissions dd {
+  font-size: 13px;
+  color: var(--soft);
+  line-height: 1.6;
+}
+.ext-page code {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(236, 233, 225, 0.07);
+  color: var(--text);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.ext-page :is(p, li) strong {
+  font-weight: 600;
+  color: var(--text);
+}
+
+@media (max-width: 900px) {
+  .ext-points {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ext-points > div {
+    padding: 22px 0;
+  }
+  .ext-points > div + div {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .ext-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ext-section > .section-head {
+    position: static;
+  }
+}
+@media (max-width: 520px) {
+  .ext-steps > li {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .ext-panel {
+    padding: 22px 20px;
+  }
+  .ext-permissions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

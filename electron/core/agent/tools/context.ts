@@ -3,6 +3,7 @@ import type { Store } from '../../storage/store';
 import type { VmController } from '../../vm/vm';
 import type { ComputerController } from '../../vm/computer';
 import type { HostDesktop } from '../../host/desktop/host-desktop';
+import type { BrowserControl } from '../../browser/browser-control';
 import type { ModelClient, ToolDefinition } from '../../model/model';
 import type { Integrations } from '../../extensions/integrations';
 import type { HostComputer } from '../../host/host';
@@ -46,6 +47,8 @@ export interface ToolDeps {
   computer?: ComputerController;
   /** Computer Use on the user's own desktop; absent where the system does not support it. */
   hostDesktop?: HostDesktop;
+  /** The user's own browser, through the browser extension; absent until it has been set up. */
+  browser?: BrowserControl;
   integrations?: Integrations;
   host?: HostComputer;
   interactions?: Interactions;

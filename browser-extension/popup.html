@@ -1,0 +1,32 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon-32.png" alt="" width="20" height="20" />
+      <strong data-i18n="extName"></strong>
+    </header>
+    <section class="status" id="status" data-state="searching" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <div>
+        <strong id="status-title"></strong>
+        <p id="status-hint"></p>
+        <small id="version" hidden></small>
+      </div>
+    </section>
+    <section id="working" hidden>
+      <h2 data-i18n="popupWorking"></h2>
+      <ul id="tabs"></ul>
+      <button type="button" id="stop" class="danger" data-i18n="popupStopAll"></button>
+    </section>
+    <button type="button" id="reconnect" hidden data-i18n="popupReconnect"></button>
+    <footer>
+      <a id="help" target="_blank" rel="noreferrer" data-i18n="popupHelp"></a>
+    </footer>
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_extName__",
+  "short_name": "AelionBot",
+  "description": "__MSG_extDescription__",
+  "version": "0.0.0",
+  "default_locale": "zh_CN",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzGIzahrZ6p2nAQCM868wV2X7Tn+RcdOXE7jEf2trErupeYnHzbNDfeXF81cbklPyiPHRg53RgvWsvF36u6z257vYI4YJQOGJTDhqvJCSIMnffva/Dds+u4bZ5iIKov/bkpfVBZJ5/eDgJpIz90Ok5toldyypsvPzk145qL1ZmBCGiOiL6NW2tZ3idxEd/m7dEk7F2uKXUAnas/E+rOiB37XcHV2PQv86gRqHspToUxlnYkBmFfEzqzrRfhYZuXcT4czd/Pmes7OSfn4FI2I+Vw1Ye1coXUJH68n/S0vMH0C2qSVHwgf01fIA3v9mVcgpx6H/Qkq1TrZa97Q7yQ0ndQIDAQAB",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "__MSG_titleSearching__",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": ["debugger", "tabs", "tabGroups", "scripting", "storage", "alarms"],
+  "host_permissions": ["<all_urls>"]
+}

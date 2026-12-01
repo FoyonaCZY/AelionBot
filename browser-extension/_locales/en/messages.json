@@ -1,0 +1,102 @@
+{
+  "extName": {
+    "message": "AelionBot"
+  },
+  "extDescription": {
+    "message": "Lets your AelionBot Bots browse and use websites for you, on the sites you allow."
+  },
+  "titleSearching": {
+    "message": "AelionBot: not connected — open AelionBot"
+  },
+  "titlePairing": {
+    "message": "AelionBot: allow the connection in AelionBot"
+  },
+  "titleConnected": {
+    "message": "AelionBot: connected"
+  },
+  "titleWorking": {
+    "message": "AelionBot: a Bot is using a page"
+  },
+  "titleRefused": {
+    "message": "AelionBot: not connected — click for details"
+  },
+  "overlayWorking": {
+    "message": "$BOT$ is using this page",
+    "placeholders": {
+      "bot": {
+        "content": "$1"
+      }
+    }
+  },
+  "overlayStop": {
+    "message": "Stop"
+  },
+  "popupStatusSearching": {
+    "message": "AelionBot not found"
+  },
+  "popupHintSearching": {
+    "message": "Open AelionBot on this computer and the extension connects by itself."
+  },
+  "popupStatusPairing": {
+    "message": "Waiting for you to allow it in AelionBot"
+  },
+  "popupHintPairing": {
+    "message": "Switch to the AelionBot window and click Allow to finish connecting."
+  },
+  "popupStatusConnected": {
+    "message": "Connected to AelionBot"
+  },
+  "popupHintConnected": {
+    "message": "Bots only work on sites you allow. A cue shows on the page, and you can stop them any time."
+  },
+  "popupStatusDenied": {
+    "message": "Connection declined"
+  },
+  "popupHintDenied": {
+    "message": "You declined this browser in AelionBot. You can connect again when you need it."
+  },
+  "popupStatusRevoked": {
+    "message": "This browser was removed"
+  },
+  "popupHintRevoked": {
+    "message": "It was removed in AelionBot’s settings. You can connect again when you need it."
+  },
+  "popupStatusOutdatedExtension": {
+    "message": "The extension needs an update"
+  },
+  "popupHintOutdatedExtension": {
+    "message": "Download the latest extension from the AelionBot website, replace this one, then click Reload on the Extensions page."
+  },
+  "popupStatusOutdatedApp": {
+    "message": "AelionBot needs an update"
+  },
+  "popupHintOutdatedApp": {
+    "message": "This extension is newer than AelionBot. Update AelionBot to the latest version first."
+  },
+  "popupStatusDisabled": {
+    "message": "Browser control is off"
+  },
+  "popupHintDisabled": {
+    "message": "Turn it on in AelionBot under Settings → Browser and the extension connects by itself."
+  },
+  "popupWorking": {
+    "message": "Working now"
+  },
+  "popupStopAll": {
+    "message": "Stop all"
+  },
+  "popupReconnect": {
+    "message": "Connect again"
+  },
+  "popupHelp": {
+    "message": "Help"
+  },
+  "popupVersion": {
+    "message": "AelionBot $VERSION$",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  }
+}

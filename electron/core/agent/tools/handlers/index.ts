@@ -1,6 +1,7 @@
 import { unregisteredTool, type PrefixHandler, type ToolContext, type ToolHandler } from '../context';
 import { TOOLS } from '../index';
 import { ATTACHMENT_HANDLERS } from './attachments';
+import { BROWSER_HANDLERS } from './browser';
 
 import { CHAT_HANDLERS, GROUP_HANDLER } from './chat';
 import { COMPUTER_HANDLERS } from './computer';
@@ -41,6 +42,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   ...WIDGET_HANDLERS,
   ...VAULT_HANDLERS,
   ...VIDEO_STUDIO_HANDLERS,
+  ...BROWSER_HANDLERS,
 };
 
 /** Handlers for tool namespaces, tried in order. */

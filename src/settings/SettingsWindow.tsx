@@ -18,6 +18,7 @@ export type SettingsTab =
   | 'knowledge'
   | 'vault'
   | 'computer'
+  | 'browser'
   | 'remote'
   | 'permissions'
   | 'data'
@@ -45,6 +46,7 @@ const groups: ReadonlyArray<{ label: string; pages: ReadonlyArray<Page> }> = [
       { id: 'notifications', label: '通知', icon: 'bell' },
       { id: 'runtime', label: '运行', icon: 'sliders' },
       { id: 'computer', label: '电脑', icon: 'computer' },
+      { id: 'browser', label: '浏览器', icon: 'globe' },
       { id: 'remote', label: '手机访问', icon: 'phone' },
       { id: 'permissions', label: '权限', icon: 'shield' },
       { id: 'usage', label: '用量', icon: 'chart' },

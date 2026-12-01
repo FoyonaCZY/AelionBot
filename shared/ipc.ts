@@ -270,6 +270,10 @@ export const INVOKE_CHANNELS = {
   removeCommandPermission: 'permissions:command-remove',
   setHostComputerEnabled: 'host-computer:enabled',
   checkHostComputerPermissions: 'host-computer:permissions',
+  // The user's own browser, through the extension
+  setBrowserControlEnabled: 'browser:enabled',
+  decideBrowserPairing: 'browser:pairing-decide',
+  removeBrowser: 'browser:remove',
   // Teach by showing
   teachingListWindows: 'teaching:windows',
   teachingStart: 'teaching:start',

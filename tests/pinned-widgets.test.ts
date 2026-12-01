@@ -235,9 +235,9 @@ test('scope isolation and cascade cleanup on work session, bot, and group delete
   }
 });
 
-test('widget tools are appended at the end of TOOLS (before Vault and Video Studio tools) and execute through Harness', async (t) => {
+test('widget tools are appended at the end of TOOLS (before Vault, Video Studio and browser tools) and execute through Harness', async (t) => {
   const names = TOOLS.map((tool) => tool.function.name);
-  assert.deepEqual(names.slice(-12), [
+  assert.deepEqual(names.slice(-13), [
     'widgets_list',
     'widget_save',
     'vault_list',
@@ -250,6 +250,7 @@ test('widget tools are appended at the end of TOOLS (before Vault and Video Stud
     'video_preview_frame',
     'video_export',
     'video_export_status',
+    'browser',
   ]);
 
   const { store, bot, widgets } = makeStore(t);

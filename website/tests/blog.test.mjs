@@ -110,6 +110,7 @@ test('the publishing output includes permanent article URLs and sitemap, with no
   assert.doesNotMatch(index, /unpublished|DRAFT_BODY_NOT_FOR_SITE/);
   const sitemap = readFileSync(join(output, 'sitemap.xml'), 'utf8');
   assert.match(sitemap, /https:\/\/aelion.chat\/blog\/first-note\//);
+  assert.match(sitemap, /https:\/\/aelion.chat\/browser-extension\//);
   assert.doesNotMatch(sitemap, /unpublished/);
   assert.match(readFileSync(join(output, '404.html'), 'utf8'), /noindex/);
 });

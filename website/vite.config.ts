@@ -23,6 +23,7 @@ export default defineConfig({
       input: {
         home: fileURLToPath(new URL('./index.html', import.meta.url)),
         blog: fileURLToPath(new URL('./blog.html', import.meta.url)),
+        browserExtension: fileURLToPath(new URL('./browser-extension/index.html', import.meta.url)),
       },
     },
   },

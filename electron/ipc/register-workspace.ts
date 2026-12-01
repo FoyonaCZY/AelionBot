@@ -2,9 +2,14 @@ import { dialog, shell } from 'electron';
 import { respondToInteraction } from '../core/agent/interactions';
 import { assertWorkspaceScope, conversationWorkspace, setConversationWorkspace } from '../core/storage/workspaces';
 import type { IpcContext } from './context';
+import { AppError } from '../../shared/errors';
 
 export function registerWorkspace(ctx: IpcContext) {
   const { handle } = ctx;
+  const browser = () => {
+    if (!ctx.browserBridge) throw new AppError('browser.unavailable', '浏览器控制尚未就绪');
+    return ctx.browserBridge;
+  };
   handle('respondInteraction', async (input) => {
     if (input?.action === 'takeover') {
       const request = ctx.interactions.get(String(input.id));
@@ -30,6 +35,18 @@ export function registerWorkspace(ctx: IpcContext) {
   handle('setHostComputerEnabled', (enabled) => {
     if (typeof enabled !== 'boolean' || !ctx.hostDesktop?.available) throw new Error('这台电脑不支持本机电脑控制');
     ctx.hostDesktop.setEnabled(enabled);
+  });
+  handle('setBrowserControlEnabled', (enabled) => {
+    if (typeof enabled !== 'boolean') throw new Error('无效浏览器控制设置');
+    browser().setEnabled(enabled);
+  });
+  handle('decideBrowserPairing', (input) => {
+    if (typeof input?.allow !== 'boolean') throw new Error('无效浏览器连接决定');
+    browser().decidePairing(input.allow);
+  });
+  handle('removeBrowser', (id) => {
+    if (typeof id !== 'string') throw new Error('无效浏览器');
+    browser().remove(id);
   });
   handle('checkHostComputerPermissions', async (request) => {
     if (request !== undefined && request !== 'accessibility' && request !== 'screen') throw new Error('无效权限类型');
