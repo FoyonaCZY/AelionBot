@@ -356,10 +356,10 @@ test('connector messages run the Bot and its answer goes back; desktop input in 
   assert.deepEqual(adapter.cues.at(-1), { chatId: 'chat-owner', active: false });
   const input = store.data.messages.find((message) => message.content === '整理日程')!;
   assert.equal(input.connector?.platform, 'wecom');
-  assert.match(chatInputText(input), /^（这条消息来自企业微信，发送人：小周。/);
-  assert.match(
+  assert.equal(chatInputText(input), '[企业微信 · 小周]\n整理日程');
+  assert.equal(
     chatInputText({ ...input, connector: { ...input.connector!, isGroup: true } }),
-    /^（这条消息来自企业微信群聊，发送人：小周。回复会发到群里/,
+    '[企业微信群聊 · 小周]\n整理日程',
   );
 
   // A group message opens its own session and the final answer goes back to that group.
@@ -378,9 +378,13 @@ test('connector messages run the Bot and its answer goes back; desktop input in 
   const guestInput = store.data.messages.find((message) => message.content === '群友也问一句')!;
   assert.deepEqual(guestInput.connector?.sender, { id: 'guest' });
   assert.equal(guestInput.connector?.owner, false);
-  assert.match(chatInputText(guestInput), /发送人：guest。/);
-  assert.match(requests[2], /\\"displayName\\":\\"guest\\"/);
-  assert.match(requests[2], /发送人：guest。.*群友也问一句/);
+  assert.equal(chatInputText(guestInput), '[企业微信群聊 · guest]\n群友也问一句');
+  // An ID is not a name: the model is told so instead of being told to call them "guest".
+  assert.match(requests[2], /平台只给了 ID \\"guest\\"，这不是名字/);
+  assert.doesNotMatch(requests[2], /\\"displayName\\":\\"guest\\"/);
+  assert.match(requests[2], /企业微信群聊 · guest\]\\n群友也问一句/);
+  // The chat is described once, in the system prompt.
+  assert.match(requests[2], /This chat runs in 企业微信, in a group/);
   assert.doesNotMatch(requests[2], /\\"displayName\\":\\"老板\\"/);
   // Earlier messages keep who really sent them: the owner's in the group stay the owner's.
   assert.match(requests[2], /\\"sender\\":\\"老板\\",\\"content\\":\\"群里安排一下/);
@@ -395,8 +399,9 @@ test('connector messages run the Bot and its answer goes back; desktop input in 
   await until(() => replies === 4 && !harness.busy);
   await settle();
   assert.equal(adapter.texts.length, 3);
-  // Written from the app, it is the owner again, whoever spoke before.
+  // Written from the app, it is the owner again, whoever spoke before, and the reply is read in the app.
   assert.match(requests[3], /\\"displayName\\":\\"老板\\"/);
+  assert.doesNotMatch(requests[3], /This chat runs in/);
 });
 
 test('approvals of connector runs go to the owner as cards; only the owner decides', async (t) => {

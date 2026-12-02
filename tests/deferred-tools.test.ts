@@ -13,6 +13,8 @@ import {
   COMPACT_TOOLS,
   CORE_ACTIVE_TOOLS,
   EAGER_MCP_TOOL_THRESHOLD,
+  IM_CHAT_DEFERRED_TOOLS,
+  VIDEO_STUDIO_TOOLS,
   extractHistoryToolNames,
   selectModelTools,
 } from '../electron/core/agent/tool-loading';
@@ -615,4 +617,32 @@ test('Teach-by-Showing prompt auto-activates skill_save on turn 1 inside Harness
   assert.ok(turn1Tools.includes('skill_file_write'), 'skill_file_write is offered on turn 1 for Teach-by-Showing runs');
   assert.ok(turn1Tools.includes('widgets_list') && turn1Tools.includes('widget_save'), 'widget tools are offered');
   assert.ok(!turn1Tools.includes('checkpoint_list'), 'unrelated deferred tools stay omitted');
+});
+
+test('an IM chat lists conversation tools upfront and loads the heavy ones on demand', () => {
+  const options = {
+    contextTokens: 64000,
+    privateSession: false,
+    groupOrigin: false,
+    planning: false,
+    designBound: false,
+    hasVideoProjects: true,
+    scheduledRun: false,
+    hasInitialWork: false,
+  };
+  const names = (extra: Partial<Parameters<typeof selectModelTools>[1]>) =>
+    selectModelTools(TOOLS, { ...options, ...extra }).map((tool) => tool.function.name);
+  const app = names({}),
+    chat = names({ imChat: true });
+  for (const name of ['web_read', 'message_attach', 'generate_image', 'memory', 'exec_command', 'tool_search'])
+    assert.ok(chat.includes(name), name);
+  for (const name of [...IM_CHAT_DEFERRED_TOOLS, ...VIDEO_STUDIO_TOOLS]) {
+    assert.ok(!chat.includes(name), name);
+    // The same tools stay upfront outside IM chats, wherever they are available at all.
+    if (CORE_ACTIVE_TOOLS.has(name) && TOOLS.some((tool) => tool.function.name === name))
+      assert.ok(app.includes(name), name);
+  }
+  // What the chat has used or tool_search loaded is listed again.
+  const used = names({ imChat: true, historyToolNames: new Set(['file_write']), activatedTools: new Set(['browser']) });
+  assert.ok(used.includes('file_write') && used.includes('browser'));
 });

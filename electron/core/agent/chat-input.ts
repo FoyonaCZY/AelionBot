@@ -52,10 +52,8 @@ export function chatInputText(message: ChatMessage, includeReply = true) {
   return message.connector ? connectorNote(message.connector) + text : text;
 }
 /**
- * Messages from a connector: the person reads the reply in an IM app, away from this computer's screen. The sender is
- * named on each message because a group's history mixes people; the system prompt describes only the latest one.
+ * Messages from a connector carry a short mark naming the platform and the sender, because a group's history mixes
+ * people. What an IM chat is, and how to answer in it, the system prompt says once (harnessInstructions' imChat).
  */
 const connectorNote = (source: MessageConnectorSource) =>
-  `（这条消息来自${CONNECTOR_PLATFORM_NAMES[source.platform]}${source.isGroup ? '群聊' : ''}，发送人：${connectorSenderLabel(source.sender)}。${
-    source.isGroup ? '回复会发到群里，其他成员也能看到；' : ''
-  }对方在 IM 里阅读回复，看不到这台电脑的界面；回复尽量简洁，交付文件用 message_attach。）\n`;
+  `[${CONNECTOR_PLATFORM_NAMES[source.platform]}${source.isGroup ? '群聊' : ''} · ${connectorSenderLabel(source.sender)}]\n`;

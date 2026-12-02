@@ -26,4 +26,4 @@ export const mainTaskContext = (source: string, request: string, memory?: string
 export const workspaceReference = (dir: string) =>
   '\n本次任务的本机项目目录：' +
   JSON.stringify(dir) +
-  '。若本次工作围绕此本机项目，使用 file_read、file_write、file_patch、list_directory、find_files、search_files 和 exec_command，不要传 location。VM /work 目录与本机项目不是同一个位置，只有 location=vm 才会进入工作电脑。先用 list_directory、file_read 查看项目结构、README 和适用的 AGENTS 开发约定，不猜测项目内容。选择目录本身不授予本机操作权限。';
+  '。围绕这个项目工作时用本机文件工具和 exec_command，不传 location（VM 的 /work 是另一个地方）；先看项目结构、README 和适用的 AGENTS 约定再动手，不猜测项目内容。选择目录本身不授予本机操作权限。';

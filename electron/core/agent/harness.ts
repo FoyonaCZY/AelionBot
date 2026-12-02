@@ -70,9 +70,9 @@ import { isGroupWorkTool } from '../../../shared/types/group-types';
 import { groupHistory, prepareGroupContext } from '../group/group-history';
 import { groupProtocolTool } from '../group/group-protocol-tools';
 import { chatInputText, validateChatInput } from './chat-input';
-import { connectorSenderLabel } from '../../../shared/types/connector-types';
+import { CONNECTOR_PLATFORM_NAMES, connectorSenderLabel } from '../../../shared/types/connector-types';
 import { ReplyStreams, type StreamTarget } from './reply-streams';
-import { skillCatalog } from '../extensions/skill-catalog';
+import { IM_CHAT_SKILL_TOKENS, skillCatalog } from '../extensions/skill-catalog';
 import { Attachments } from '../attachments/attachments';
 import { hostedGeneratedImages } from '../tools/hosted-tools';
 import { ContentPolicyError, quarantinePolicyContext } from '../model/model-content-policy';
@@ -960,13 +960,18 @@ export class Harness {
           .filter((message) => message.botId === botId && message.sessionId === sessionId && message.role === 'user')
           .at(-1)?.connector
       : undefined;
+    const imChat = this.imChat(run);
     const system: WireMessage = {
       role: 'system',
       content:
         conversationIdentityPrompt(
           bot,
           speaker && !speaker.owner
-            ? { displayName: connectorSenderLabel(speaker.sender), role: '', background: '' }
+            ? {
+                platform: CONNECTOR_PLATFORM_NAMES[speaker.platform],
+                id: speaker.sender.id,
+                ...(speaker.sender.name?.trim() ? { name: connectorSenderLabel(speaker.sender) } : {}),
+              }
             : this.store.data.userProfile,
           soulPromptBudget(modelConfig.contextTokens),
         ) +
@@ -1008,6 +1013,9 @@ export class Harness {
           web: !this.disabledTools.has('web_read'),
           vault: Boolean(this.vault) && !(speaker && !speaker.owner) && !(privateSessionId && options.peerOrigin),
           privateMessage: Boolean(privateSessionId && options.peerOrigin?.kind !== 'peer_summary'),
+          ...(imChat
+            ? { imChat: { platform: CONNECTOR_PLATFORM_NAMES[imChat.platform], group: Boolean(imChat.isGroup) } }
+            : {}),
         }),
     };
     const reference: WireMessage = { role: 'system', content: '' };
@@ -1394,6 +1402,8 @@ export class Harness {
               botId,
               this.store.modelFor(botId).contextTokens,
               options.groupOrigin ? 'read-only' : 'foreground',
+              // An IM chat lists the Bot's own skills and a few shared ones; skills_list finds the rest.
+              imChat ? IM_CHAT_SKILL_TOKENS : undefined,
             ).prompt,
           },
           ...(mcpOffer.prompt ? [{ role: 'system' as const, content: mcpOffer.prompt }] : []),
@@ -2344,6 +2354,14 @@ export class Harness {
     });
     return compact ? offer : { ...offer, prompt: deferredMcpPromptNote(offer.prompt, offer.tools.length) };
   }
+  /**
+   * Where the message a run answers came from, when that is an IM chat: its people read the reply in the IM app. A
+   * message typed into the same session in the app is answered in the app, like any other.
+   */
+  private imChat(run: RunRecord) {
+    if (!run.sessionId || run.peerOrigin || run.groupOrigin) return;
+    return this.store.humanRunMessage(run.id)?.connector;
+  }
   /** The tools callable in this turn, and the subset listed to the model. */
   private turnTools(
     botId: string,
@@ -2477,6 +2495,7 @@ export class Harness {
       privateSession: Boolean(privateSessionId),
       groupOrigin: Boolean(options.groupOrigin),
       planning: work.forRun(run)?.status === 'planning',
+      imChat: Boolean(this.imChat(run)),
       designBound: Boolean(this.design?.session(run)),
       hasVideoProjects: Boolean(!this.headless && this.videoStudio?.hasProjectsForBot(botId)),
       scheduledRun: Boolean(loading.scheduledRun),

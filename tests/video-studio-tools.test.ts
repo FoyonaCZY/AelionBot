@@ -202,7 +202,7 @@ test('Harness executes all 7 Video Studio tools, injects video_preview_frame vis
       offeredByTurn.push(tools.map((tool) => tool.function.name));
       if (turn === 1) {
         const sys = messages.find((m) => m.role === 'system')?.content || '';
-        sawVideoStudioPrompt = sys.includes('Video Studio is available');
+        sawVideoStudioPrompt = sys.includes('Video Studio makes and edits videos');
         return {
           content: '',
           finishReason: 'tool_calls',

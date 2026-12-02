@@ -40,13 +40,30 @@ export function userProfilePrompt(profile?: UserProfile) {
       : '对方没有填写 displayName。不要用你自己的名字称呼对方。')
   );
 }
+/** Someone in an IM chat who is not the connector's owner, as the platform reports them. */
+export interface ImSpeaker {
+  /** 企业微信, Telegram… */
+  platform: string;
+  name?: string;
+  id: string;
+}
+// Some platforms (WeCom) report only an ID, which is not a name to call anyone by.
+function imSpeakerPrompt(speaker: ImSpeaker) {
+  return (
+    `对方是在${speaker.platform}上给你发消息的人，以下没有对方的其他资料。` +
+    (speaker.name
+      ? `平台显示的名字是 ${JSON.stringify(speaker.name)}。`
+      : `平台只给了 ID ${JSON.stringify(speaker.id)}，这不是名字：从记忆或对话里知道对方怎么称呼就用那个称呼，不知道就不必称呼。`) +
+    '不要用你自己的名字称呼对方。'
+  );
+}
 /**
  * Stable identity block for every model request. The teammate and the human stay on opposite sides.
  * Like Hermes' slot #1, the Bot's SOUL.md leads verbatim; the app's name binding and precedence rule follow it.
  */
 export function conversationIdentityPrompt(
   bot: { name: string; soul: string },
-  profile?: UserProfile,
+  human?: UserProfile | ImSpeaker,
   soulBudget?: number,
 ) {
   const soul = soulPromptText(bot.soul, soulBudget);
@@ -56,9 +73,9 @@ export function conversationIdentityPrompt(
       ? '上面的 SOUL.md 定义你的人格、语气和价值观：照着它说话和做判断，避免生硬、千篇一律的回复。其中与这个名字、本应用实际提供的工具和能力或后续规则冲突的部分，以后者为准。'
       : '') +
     '这份身份不是任务，也不授予权限。';
-  const human =
-    userProfilePrompt(profile) ||
+  const described =
+    (human && 'platform' in human ? imSpeakerPrompt(human) : userProfilePrompt(human)) ||
     '对方是正在对话的人类，还没有填写个人资料。不要替对方编造名字，也不要把你的名字当成对方的名字。';
-  return (soul ? soul + '\n\n---\n' : '') + teammate + '\n' + human;
+  return (soul ? soul + '\n\n---\n' : '') + teammate + '\n' + described;
 }
 export const userDisplayName = (profile?: UserProfile) => profile?.displayName || '你';

@@ -107,6 +107,41 @@ export const CORE_ACTIVE_TOOLS: ReadonlySet<string> = new Set([
   'video_project_create',
 ]);
 
+/**
+ * Core tools an IM chat (a connector session) does not list upfront: operating apps, browsers and desktops, file
+ * editing, previews, design, plans, Video Studio and the Vault. People there mostly talk; when a request needs one of
+ * these, tool_search loads it, and a tool the conversation has used stays listed.
+ */
+export const IM_CHAT_DEFERRED_TOOLS: ReadonlySet<string> = new Set([
+  'browser',
+  'host_computer',
+  'computer',
+  'python_execute',
+  'tools_batch',
+  'apply_patch',
+  'file_write',
+  'file_patch',
+  'list_directory',
+  'find_files',
+  'search_files',
+  'exec_stop',
+  'exec_list',
+  'open_preview',
+  'widgets_list',
+  'widget_save',
+  'design_start',
+  'design_use',
+  'design_tasks',
+  'design_font_library',
+  'plan_update',
+  'goal_set',
+  'goal_update',
+  'video_project_create',
+  'vault_list',
+  'vault_save',
+  'vault_request',
+]);
+
 /** Video Studio tools auto-activated once video_project_create runs or when the Bot has existing video projects. */
 export const VIDEO_STUDIO_TOOLS: ReadonlySet<string> = new Set([
   'video_project_inspect',
@@ -139,6 +174,8 @@ export interface SelectModelToolsOptions {
   privateSession: boolean;
   groupOrigin: boolean;
   planning: boolean;
+  /** An IM chat: IM_CHAT_DEFERRED_TOOLS and Video Studio wait for tool_search. */
+  imChat?: boolean;
   designBound: boolean;
   hasVideoProjects?: boolean;
   scheduledRun: boolean;
@@ -187,16 +224,15 @@ export function selectModelTools(
 
   return availableTools.filter((tool) => {
     const name = tool.function.name;
-    if (CORE_ACTIVE_TOOLS.has(name)) return true;
+    if (options.historyToolNames?.has(name) || options.activatedTools?.has(name)) return true;
     if (options.designBound && name.startsWith('design_')) return true;
+    if (options.imChat && (IM_CHAT_DEFERRED_TOOLS.has(name) || VIDEO_STUDIO_TOOLS.has(name))) return false;
+    if (CORE_ACTIVE_TOOLS.has(name)) return true;
     if (options.hasVideoProjects && VIDEO_STUDIO_TOOLS.has(name)) return true;
     if (options.scheduledRun && AUTOMATION_TOOLS.has(name)) return true;
     if (options.teachingRun && SKILL_AUTHORING_TOOLS.has(name)) return true;
     if (options.hasInitialWork && WORK_CONTEXT_TOOLS.has(name)) return true;
-    if (eagerMcp && name.startsWith(MCP_NATIVE_PREFIX)) return true;
-    if (options.historyToolNames?.has(name)) return true;
-    if (options.activatedTools?.has(name)) return true;
-    return false;
+    return eagerMcp && name.startsWith(MCP_NATIVE_PREFIX);
   });
 }
 

@@ -66,3 +66,32 @@ test('visual fence guidance appears only where replies are shown in the app', ()
   assert.equal(count(rich, '```widget'), 1);
   assert.equal(count(rich, '```chart'), 1);
 });
+
+test('an IM chat is described once and leaves out the guides to tools it loads on demand', () => {
+  const full = { ...interactive, hostComputer: true, browser: true, videoStudio: true, design: true, vault: true };
+  const app = harnessInstructions({ ...full, richReplies: true }),
+    chat = harnessInstructions({ ...full, richReplies: true, imChat: { platform: '企业微信', group: true } });
+  assert.ok(chat.length < app.length * 0.65, `${chat.length} of ${app.length}`);
+  assert.match(chat, /This chat runs in 企业微信, in a group where every member sees your replies/);
+  assert.match(chat, /\[企业微信群聊 · sender\]/);
+  for (const part of [
+    'host_computer operates',
+    'browser operates',
+    'Computer Use:',
+    'Video Studio makes',
+    '```widget',
+    'plan_update and task_update',
+    'Preview comments',
+    'request_user_input when requirements',
+    'request_user_control',
+  ])
+    assert.ok(!chat.includes(part), part);
+  // What it leaves out can still be loaded, and the rules that guard people stay.
+  assert.match(chat, /this computer's apps \(host_computer\), the user's browser \(browser\).*tool_search/);
+  for (const part of [
+    'A denied operation stays denied',
+    "Get the user's explicit request before sending",
+    'User Vault',
+  ])
+    assert.ok(chat.includes(part), part);
+});

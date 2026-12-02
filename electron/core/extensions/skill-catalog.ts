@@ -23,11 +23,15 @@ export const SKILLS_LIST_TOOL: ToolDefinition = {
 };
 const SKILL_SAVE_DECISION =
   '沉淀前先比较已有技能的用途，而不只比较名称。已有技能足以覆盖且没有新的可验证改进时，不保存。确有改进时先用 skill_read 读取正文，再更新可修改的同类技能并保留原名称；只有尚无覆盖且经过实际验证的可复用流程才新增。只读技能已能满足需求时直接复用，不要换名复制。由你判断是否值得沉淀，允许什么都不保存。';
+/** The catalog's budget in an IM chat, where requests rarely need a skill: the Bot's own skills come first. */
+export const IM_CHAT_SKILL_TOKENS = 1000;
+/** `budget` caps the catalog's tokens below what the context window allows. */
 export function skillCatalog(
   library: Pick<SkillLibrary, 'list' | 'autoManaged'>,
   botId: string,
   capacity: number,
   mode: 'foreground' | 'background' | 'read-only',
+  budget?: number,
 ) {
   const visible = library
     .list(botId)
@@ -38,7 +42,7 @@ export function skillCatalog(
         a.name.localeCompare(b.name, 'zh-CN') ||
         a.id.localeCompare(b.id),
     );
-  const maxTokens = Math.max(500, Math.min(4000, Math.floor(contextBudget(capacity).input * 0.15))),
+  const maxTokens = Math.max(500, Math.min(budget ?? 4000, 4000, Math.floor(contextBudget(capacity).input * 0.15))),
     rows: string[] = [];
   const own = visible.filter((skill) => skill.botId === botId).length;
   const render = (rows: string[]) =>
