@@ -86,10 +86,18 @@ export async function downloadMedia(
   origin: string,
   headers: Record<string, string> = {},
   limit: number = ATTACHMENT_LIMITS.fileBytes,
+  sameOriginFallbackHeaders?: Record<string, string>,
 ) {
-  // Only an adapter-constructed content endpoint carries credentials. CDN redirects never inherit them.
+  // Only an adapter-constructed or same-origin relative content endpoint carries credentials. CDN redirects never inherit them.
+  let retriedAuth = false;
   for (let redirects = 0; redirects < 6; redirects++) {
-    const parsed = new URL(url);
+    let parsed: URL;
+    try {
+      parsed = url.startsWith('/') && !url.startsWith('//') ? new URL(url, origin) : new URL(url);
+    } catch (error) {
+      throw new AppError('video.invalid_download', translate('媒体下载地址无效'), { cause: error });
+    }
+    url = parsed.href;
     if (
       parsed.username ||
       parsed.password ||
@@ -118,12 +126,29 @@ export async function downloadMedia(
         );
       return response.bytes;
     }
-    const response = await mediaRequest({ url }, headers, signal);
+    let response = await mediaRequest({ url }, headers, signal);
+    if (
+      response.status === 401 &&
+      redirects === 0 &&
+      !retriedAuth &&
+      !Object.keys(headers).length &&
+      sameOriginFallbackHeaders &&
+      Object.keys(sameOriginFallbackHeaders).length
+    ) {
+      await response.body?.cancel();
+      retriedAuth = true;
+      headers = sameOriginFallbackHeaders;
+      response = await mediaRequest({ url }, headers, signal);
+    }
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       await response.body?.cancel();
       const location = response.headers.get('location');
       if (!location) break;
-      url = new URL(location, url).href;
+      try {
+        url = new URL(location, url).href;
+      } catch (error) {
+        throw new AppError('video.invalid_download', translate('媒体下载重定向无效'), { cause: error });
+      }
       if (new URL(url).origin !== origin) headers = {};
       continue;
     }

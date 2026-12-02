@@ -138,6 +138,8 @@ export async function generateVideo(access: VideoAccess, job: VideoJob, signal: 
           }
           if (typeof url !== 'string' || !url)
             throw new AppError('video.missing_output', '任务已完成，但服务未返回视频');
+          const relative = url.startsWith('/') && !url.startsWith('//');
+          const authHeaders = plan.headers();
           if (access.protocol === 'gemini') {
             const fileId = /^(?:https?:\/\/[^/]+\/v1beta\/)?files\/([a-zA-Z0-9_-]+)$/.exec(url)?.[1];
             if (fileId) {
@@ -148,9 +150,25 @@ export async function generateVideo(access: VideoAccess, job: VideoJob, signal: 
                 if (file.state !== 'PROCESSING') throw new AppError('video.file_failed', '生成文件处理失败');
                 await wait(3500, undefined, { signal: budget });
               }
-              bytes = await download(fileBase + ':download?alt=media', budget, origin, plan.headers());
-            } else bytes = await download(url, budget, origin);
-          } else bytes = await download(url, budget, origin);
+              bytes = await download(fileBase + ':download?alt=media', budget, origin, authHeaders);
+            } else
+              bytes = await download(
+                url,
+                budget,
+                origin,
+                relative ? authHeaders : {},
+                undefined,
+                relative ? undefined : authHeaders,
+              );
+          } else
+            bytes = await download(
+              url,
+              budget,
+              origin,
+              relative ? authHeaders : {},
+              undefined,
+              relative ? undefined : authHeaders,
+            );
         }
         if (bytes.length > ATTACHMENT_LIMITS.fileBytes)
           throw new AppError('video.result_too_large', '生成的视频超过单个附件大小限制');

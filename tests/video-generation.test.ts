@@ -410,3 +410,71 @@ test('video generation surfaces invalid cross-origin download targets as termina
       !error.message.includes('ssrf-job'),
   );
 });
+test('video generation downloads same-origin relative content paths with provider auth and rejects malformed URLs', async (t) => {
+  const seen: Array<{ path: string; auth?: string }> = [];
+  let base = '';
+  const server = createServer(async (req, res) => {
+    req.resume();
+    seen.push({ path: req.url || '', auth: req.headers.authorization });
+    if (req.url === '/v1/videos/generations') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ request_id: 'rel-job' }));
+      return;
+    }
+    if (req.url === '/v1/videos/rel-job') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ status: 'done', video: { url: '/v1/videos/rel-job/content' } }));
+      return;
+    }
+    if (req.url === '/v1/videos/rel-job/content') {
+      if (req.headers.authorization !== 'Bearer test-key') {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ code: 'API_KEY_REQUIRED' }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'video/mp4' });
+      res.end(clip);
+      return;
+    }
+    if (req.url === '/v1/videos/abs-auth-job') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ status: 'done', video: { url: base + '/v1/videos/rel-job/content' } }));
+      return;
+    }
+    if (req.url === '/v1/videos/bad-url-job') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ status: 'done', video: { url: '//evil.example/video.mp4' } }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  base = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+
+  const relative = await generateVideo(access('xai', base + '/v1'), { prompt: 'coast' }, AbortSignal.timeout(5000));
+  assert.deepEqual(relative.bytes, clip);
+  assert.equal(seen[2].path, '/v1/videos/rel-job/content');
+  assert.equal(seen[2].auth, 'Bearer test-key');
+
+  const absAuth = await generateVideo(
+    access('xai', base + '/v1'),
+    { prompt: 'coast' },
+    AbortSignal.timeout(5000),
+    'abs-auth-job',
+  );
+  assert.deepEqual(absAuth.bytes, clip);
+
+  await assert.rejects(
+    generateVideo(access('xai', base + '/v1'), { prompt: 'coast' }, AbortSignal.timeout(5000), 'bad-url-job'),
+    (error: unknown) =>
+      error instanceof Error &&
+      (error as { code?: string }).code === 'video.invalid_download' &&
+      !error.message.includes('bad-url-job'),
+  );
+});
