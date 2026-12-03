@@ -51,8 +51,21 @@ await build({
   bundle: true,
   platform: 'node',
   format: 'cjs',
-  target: 'node22',
-  external: ['electron', 'electron-updater', 'ssh2'],
+  target: 'node24',
+  // The same as scripts/build.mjs: these load at run time from node_modules.
+  external: [
+    'electron',
+    'node-pty',
+    'quickjs-emscripten',
+    'electron-updater',
+    '@larksuiteoapi/node-sdk',
+    'ssh2',
+    '@modelcontextprotocol/sdk',
+    'yaml',
+    'smol-toml',
+    'jsonc-parser',
+    'js-tiktoken',
+  ],
   sourcemap: true,
 });
 await build({
