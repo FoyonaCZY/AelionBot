@@ -56,7 +56,7 @@ const qemuInstaller = join(downloads, 'qemu-w64-setup-20260811.exe');
 const qemuHash =
   '5bcf9eed634e8575a37b74f445af41a2fe4106da512d0c30c368301d4c105037fdfab40a5287367a28a957624cddebbc8c07e16c88ab6634f554cdf3d16bf543';
 if (!existsSync(join(qemu, 'qemu-system-x86_64.exe'))) {
-  await download('https://qemu.weilnetz.de/w64/qemu-w64-setup-20260811.exe', qemuInstaller, qemuHash);
+  await download('https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe', qemuInstaller, qemuHash);
   const archiver = await runtimeArchiver(downloads),
     seven = archiver.path;
   const args = archiver.bandizip
