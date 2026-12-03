@@ -5,6 +5,7 @@ import { AppError } from '../../../../../shared/errors';
 import type {
   VideoAspectPreset,
   VideoEditOperation,
+  VideoExportCodec,
   VideoExportFormat,
   VideoExportJob,
   VideoExportQuality,
@@ -36,47 +37,120 @@ function assertBotOwnsProject(
   return project;
 }
 
-function summarizeProjectForModel(project: VideoProjectDetail, includeProjectJson = false) {
+type ClipSummary = VideoProjectDetail['tracks'][number]['clips'][number];
+
+const round = (value: number, digits = 3) => Number(value.toFixed(digits));
+
+/** A clip as the model reads it: what is set, leaving out defaults. */
+function clipForModel(clip: ClipSummary, canvas: { width: number; height: number }) {
+  const style = clip.style ?? {};
+  const picture: Record<string, unknown> = {};
+  const mediaFit = clip.kind === 'video' || clip.kind === 'image' ? 'contain' : undefined;
+  if (style.fit && style.fit !== mediaFit && mediaFit) picture.fit = style.fit;
+  if (style.opacity !== undefined && style.opacity !== 1) picture.opacity = style.opacity;
+  const { positionPx: position, scale, anchor, crop } = style;
+  if (position && (round(position.x) !== round(canvas.width / 2) || round(position.y) !== round(canvas.height / 2))) {
+    picture.positionPx = position;
+  }
+  if (scale && (scale.x !== 1 || scale.y !== 1)) picture.scale = scale;
+  if (anchor && (anchor.x !== 0.5 || anchor.y !== 0.5)) picture.anchor = anchor;
+  if (style.rotationDeg) picture.rotationDeg = style.rotationDeg;
+  if (crop && Object.values(crop).some(Boolean)) picture.crop = crop;
+  if (style.blendMode && style.blendMode !== 'normal') picture.blendMode = style.blendMode;
+  const keyframes = clip.keyframes
+    ? Object.fromEntries(
+        Object.entries(clip.keyframes).map(([property, list]) => [
+          property,
+          list?.map(({ interpolation, ...keyframe }) =>
+            interpolation && interpolation !== 'linear' ? { ...keyframe, interpolation } : keyframe,
+          ),
+        ]),
+      )
+    : undefined;
   return {
-    projectId: project.id,
+    id: clip.id,
+    kind: clip.kind,
+    ...(clip.name ? { name: clip.name } : {}),
+    ...(clip.assetId ? { assetId: clip.assetId } : {}),
+    startUs: clip.startUs,
+    durationUs: clip.durationUs,
+    ...(clip.sourceStartUs ? { sourceStartUs: clip.sourceStartUs } : {}),
+    ...(clip.rate !== undefined && clip.rate !== 1 ? { rate: clip.rate } : {}),
+    ...(clip.reverse ? { reverse: true } : {}),
+    ...(clip.speedRamp ? { speedRamp: clip.speedRamp } : {}),
+    ...(clip.preservePitch ? { preservePitch: true } : {}),
+    ...(clip.enabled ? {} : { enabled: false }),
+    ...(clip.linkedClipIds?.length ? { linkedClipIds: clip.linkedClipIds } : {}),
+    ...(clip.text !== undefined ? { text: clip.text } : {}),
+    ...(clip.textStyle ? { textStyle: clip.textStyle } : {}),
+    ...(clip.textBox ? { textBox: clip.textBox } : {}),
+    ...(clip.layer ? { layer: clip.layer } : {}),
+    ...(Object.keys(picture).length ? { clipStyle: picture } : {}),
+    ...(clip.gainDb ? { gainDb: clip.gainDb } : {}),
+    ...(clip.pan ? { pan: clip.pan } : {}),
+    ...(clip.fadeInUs ? { fadeInUs: clip.fadeInUs } : {}),
+    ...(clip.fadeOutUs ? { fadeOutUs: clip.fadeOutUs } : {}),
+    ...(clip.effects?.length
+      ? {
+          effects: clip.effects.map((effect) => ({
+            id: effect.id,
+            preset: effect.preset,
+            ...(effect.enabled === false ? { enabled: false } : {}),
+            params: effect.params,
+            ...(effect.keyframes ? { keyframes: effect.keyframes } : {}),
+          })),
+        }
+      : {}),
+    ...(keyframes ? { keyframes } : {}),
+    ...(clip.animation ? { animation: clip.animation } : {}),
+    ...(clip.mask ? { mask: clip.mask } : {}),
+    ...(clip.transitionIn ? { transitionIn: clip.transitionIn } : {}),
+    ...(clip.transitionOut ? { transitionOut: clip.transitionOut } : {}),
+  };
+}
+
+function trackForModel(track: VideoProjectDetail['tracks'][number]) {
+  return {
+    id: track.id,
+    kind: track.kind,
+    name: track.name,
+    ...(track.role === 'storyline' ? { role: track.role } : {}),
+    ...(track.enabled ? {} : { enabled: false }),
+    ...(track.locked ? { locked: true } : {}),
+    ...(track.muted ? { muted: true } : {}),
+    ...(track.solo ? { solo: true } : {}),
+    ...(track.gainDb ? { gainDb: track.gainDb } : {}),
+    ...(track.pan ? { pan: track.pan } : {}),
+  };
+}
+
+function settingsForModel(project: VideoProjectDetail) {
+  return {
     title: project.title,
     aspect: project.aspect,
     width: project.width,
     height: project.height,
     fps: project.fps,
     sampleRate: project.sampleRate,
+    ...(project.backgroundColor ? { backgroundColor: project.backgroundColor } : {}),
+    ...(project.mastering ? { mastering: project.mastering } : {}),
+  };
+}
+
+function summarizeProjectForModel(project: VideoProjectDetail, includeProjectJson = false) {
+  return {
+    projectId: project.id,
+    ...settingsForModel(project),
     durationUs: project.durationUs,
     durationSec: Number((project.durationUs / 1_000_000).toFixed(3)),
     revision: project.revision,
     canUndo: project.canUndo,
     canRedo: project.canRedo,
     tracks: project.tracks.map((track) => ({
-      id: track.id,
-      kind: track.kind,
-      name: track.name,
-      role: track.role,
-      enabled: track.enabled,
-      locked: track.locked,
-      ...(track.muted !== undefined ? { muted: track.muted } : {}),
-      ...(track.solo !== undefined ? { solo: track.solo } : {}),
-      ...(track.gainDb !== undefined ? { gainDb: track.gainDb } : {}),
-      clips: track.clips.map((clip) => ({
-        id: clip.id,
-        kind: clip.kind,
-        ...(clip.name ? { name: clip.name } : {}),
-        ...(clip.assetId ? { assetId: clip.assetId } : {}),
-        startUs: clip.startUs,
-        durationUs: clip.durationUs,
-        ...(clip.sourceStartUs !== undefined ? { sourceStartUs: clip.sourceStartUs } : {}),
-        ...(clip.rate !== undefined && clip.rate !== 1 ? { rate: clip.rate } : {}),
-        ...(clip.text !== undefined ? { text: clip.text } : {}),
-        ...(clip.effects?.length
-          ? { effects: clip.effects.map((e) => ({ preset: e.preset, enabled: e.enabled, intensity: e.intensity })) }
-          : {}),
-        ...(clip.transitionIn ? { transitionIn: clip.transitionIn } : {}),
-        ...(clip.transitionOut ? { transitionOut: clip.transitionOut } : {}),
-      })),
+      ...trackForModel(track),
+      clips: track.clips.map((clip) => clipForModel(clip, project)),
     })),
+    ...(project.markers?.length ? { markers: project.markers } : {}),
     assets: project.assets.map((asset) => ({
       id: asset.id,
       kind: asset.kind,
@@ -92,6 +166,55 @@ function summarizeProjectForModel(project: VideoProjectDetail, includeProjectJso
     ...(project.recentExports?.length ? { recentExports: project.recentExports.slice(0, 5) } : {}),
     ...(includeProjectJson ? { projectJson: project.projectJson } : {}),
   };
+}
+
+const MAX_CHANGED_CLIPS = 60;
+
+/** What an edit changed, for the model: the clips that differ, what went, and tracks, markers or settings if changed. */
+function summarizeEditForModel(before: VideoProjectDetail, after: VideoProjectDetail) {
+  const json = (value: unknown) => JSON.stringify(value);
+  const beforeClips = new Map(
+    before.tracks.flatMap((track) =>
+      track.clips.map((clip) => [clip.id, json({ trackId: track.id, ...clipForModel(clip, before) })] as const),
+    ),
+  );
+  const changed = after.tracks.flatMap((track) =>
+    track.clips
+      .map((clip) => ({ trackId: track.id, ...clipForModel(clip, after) }))
+      .filter((clip) => beforeClips.get(clip.id) !== json(clip)),
+  );
+  const afterIds = new Set(after.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+  const removed = [...beforeClips.keys()].filter((id) => !afterIds.has(id));
+  const tracks = (detail: VideoProjectDetail) => detail.tracks.map(trackForModel);
+  return {
+    durationUs: after.durationUs,
+    changedClips: changed.slice(0, MAX_CHANGED_CLIPS),
+    ...(changed.length > MAX_CHANGED_CLIPS
+      ? { moreChangedClips: `${changed.length - MAX_CHANGED_CLIPS} more; video_project_inspect lists all` }
+      : {}),
+    ...(removed.length ? { removedClipIds: removed } : {}),
+    ...(json(tracks(before)) !== json(tracks(after)) ? { tracks: tracks(after) } : {}),
+    ...(json(before.markers) !== json(after.markers) ? { markers: after.markers } : {}),
+    ...(json(settingsForModel(before)) !== json(settingsForModel(after)) ? { settings: settingsForModel(after) } : {}),
+    ...(json(before.assets.map((a) => [a.id, a.name])) !== json(after.assets.map((a) => [a.id, a.name]))
+      ? { assets: after.assets.map((asset) => ({ id: asset.id, kind: asset.kind, name: asset.name })) }
+      : {}),
+  };
+}
+
+/**
+ * The tool's operations as the editor takes them: the tool names a clip's picture `clipStyle` and keeps `style` for
+ * text, while add_clip and set_clip_style call the picture `style`.
+ */
+function editOperations(raw: unknown[]): VideoEditOperation[] {
+  return raw.map((entry) => {
+    const op = { ...(entry as Record<string, unknown>) };
+    if ((op.op === 'add_clip' || op.op === 'set_clip_style') && op.clipStyle !== undefined) {
+      op.style = op.clipStyle;
+      delete op.clipStyle;
+    }
+    return op as unknown as VideoEditOperation;
+  });
 }
 
 /** Exports asked to be attached to the chat that were still running when video_export returned: job ID to Bot ID. */
@@ -193,6 +316,20 @@ export const VIDEO_STUDIO_HANDLERS: Record<string, ToolHandler> = {
 
   video_project_inspect: (context) => {
     const studio = requireVideoStudio(context);
+    if (typeof context.args.projectId !== 'string' || !context.args.projectId.trim()) {
+      return {
+        projects: studio.listProjects({ botId: context.bot.id }).map((project) => ({
+          projectId: project.id,
+          title: project.title,
+          durationSec: Number((project.durationUs / 1_000_000).toFixed(3)),
+          width: project.width,
+          height: project.height,
+          clipCount: project.clipCount,
+          revision: project.revision,
+          updatedAt: project.updatedAt,
+        })),
+      };
+    }
     const projectId = requiredText(context.args, 'projectId', 128);
     const project = assertBotOwnsProject(studio, context.bot.id, projectId);
     return summarizeProjectForModel(project, Boolean(context.args.includeProjectJson));
@@ -249,21 +386,27 @@ export const VIDEO_STUDIO_HANDLERS: Record<string, ToolHandler> = {
 
   video_edit: async (context) => {
     const studio = requireVideoStudio(context);
-    const { bot, args } = context;
+    const { bot, args, signal } = context;
     const projectId = requiredText(args, 'projectId', 128);
-    assertBotOwnsProject(studio, bot.id, projectId);
+    const before = assertBotOwnsProject(studio, bot.id, projectId);
     if (!Array.isArray(args.operations) || args.operations.length === 0) {
       throw new AppError('video.invalid_operation', 'operations 必须是非空数组');
     }
-    const result = await studio.editProject({
-      projectId,
-      ...(args.expectedRevision !== undefined ? { expectedRevision: String(args.expectedRevision) } : {}),
-      ...(typeof args.historyLabel === 'string' ? { historyLabel: args.historyLabel } : {}),
-      operations: args.operations as VideoEditOperation[],
-    });
+    const result = await studio.editProject(
+      {
+        projectId,
+        ...(args.expectedRevision !== undefined ? { expectedRevision: String(args.expectedRevision) } : {}),
+        ...(typeof args.historyLabel === 'string' ? { historyLabel: args.historyLabel } : {}),
+        operations: editOperations(args.operations),
+      },
+      signal,
+    );
     return {
-      ...summarizeProjectForModel(result.project),
+      projectId,
+      revision: result.revision,
       applied: result.applied,
+      canUndo: result.project.canUndo,
+      ...summarizeEditForModel(before, result.project),
       ...(result.warnings?.length ? { warnings: result.warnings } : {}),
     };
   },
@@ -347,6 +490,11 @@ export const VIDEO_STUDIO_HANDLERS: Record<string, ToolHandler> = {
       ...(typeof args.fps === 'number' ? { fps: args.fps } : {}),
       ...(typeof args.width === 'number' ? { width: args.width } : {}),
       ...(typeof args.height === 'number' ? { height: args.height } : {}),
+      ...(typeof args.codec === 'string' ? { codec: args.codec as VideoExportCodec } : {}),
+      ...(typeof args.videoBitrateKbps === 'number' ? { videoBitrateKbps: args.videoBitrateKbps } : {}),
+      ...(typeof args.audioBitrateKbps === 'number' ? { audioBitrateKbps: args.audioBitrateKbps } : {}),
+      ...(typeof args.rangeStartSec === 'number' ? { rangeStartUs: Math.round(args.rangeStartSec * 1_000_000) } : {}),
+      ...(typeof args.rangeEndSec === 'number' ? { rangeEndUs: Math.round(args.rangeEndSec * 1_000_000) } : {}),
     });
 
     let job = started;

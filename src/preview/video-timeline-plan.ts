@@ -4,7 +4,7 @@ import { sameFootage } from '../../shared/preview/video-clip-sound';
 import type { VideoProjectDetail } from '../../shared/types/video-studio-types';
 
 /** Where a clip goes. */
-export interface ClipMove {
+interface ClipMove {
   readonly clipId: string;
   readonly trackId: string;
   readonly startUs: number;

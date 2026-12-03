@@ -9,13 +9,22 @@ import type { VideoExportFormat, VideoMediaProbe } from '../../shared/types/vide
 import { VIDEO_ENGINE_SCHEME } from '../core/video/video-projects';
 import type {
   EngineAnalyzeMediaPayload,
+  EngineAssetFilmstripPayload,
+  EngineAssetFilmstripResult,
+  EngineAssetWaveformPayload,
+  EngineAssetWaveformResult,
   EngineCapabilitiesResult,
   EngineExportPayload,
   EngineExportResult,
   EngineRenderFramesPayload,
   EngineRenderFramesResult,
 } from './video-engine-entry';
-import type { VideoEngineExportChunk, VideoEngineProgressEvent, VideoEngineRpcResponse } from './video-engine-preload';
+import type {
+  VideoEngineExportChunk,
+  VideoEngineProgressEvent,
+  VideoEngineRpcRequest,
+  VideoEngineRpcResponse,
+} from './video-engine-preload';
 
 export const VIDEO_ENGINE_PARTITION = 'aelion-video-engine';
 
@@ -34,11 +43,16 @@ export interface VideoEngineBackend {
   analyzeMedia(payload: EngineAnalyzeMediaPayload): Promise<VideoMediaProbe>;
   renderFrames(payload: EngineRenderFramesPayload): Promise<EngineRenderFramesResult>;
   exportProjectToFile(request: VideoEngineExportToFileRequest): Promise<VideoEngineExportToFileResult>;
+  /** Thumbnails decoded straight from an asset (JPEG data URLs). */
+  assetFilmstrip?(payload: EngineAssetFilmstripPayload): Promise<EngineAssetFilmstripResult>;
+  /** Peak levels of an asset's sound, decoded a window at a time. */
+  assetWaveform?(payload: EngineAssetWaveformPayload): Promise<EngineAssetWaveformResult>;
   cancelExport(jobId: string): void;
   dispose(): void;
 }
 
 interface PendingRpc {
+  action: VideoEngineRpcRequest['action'];
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -78,7 +92,13 @@ export class VideoEngineWindow implements VideoEngineBackend {
     this.pending.delete(res.id);
     clearTimeout(entry.timer);
     if (res.ok) entry.resolve(res.result);
-    else entry.reject(new AppError('video.export_failed', res.error || '视频引擎执行失败'));
+    else {
+      const code =
+        entry.action === 'assetFilmstrip' || entry.action === 'assetWaveform'
+          ? 'video.media_failed'
+          : 'video.export_failed';
+      entry.reject(new AppError(code, res.error || '视频引擎执行失败'));
+    }
   };
 
   private readonly onProgressIpc = (event: IpcMainEvent, evt: VideoEngineProgressEvent) => {
@@ -207,11 +227,7 @@ export class VideoEngineWindow implements VideoEngineBackend {
     return this.win;
   }
 
-  private async rpc<T>(
-    action: 'capabilities' | 'analyzeMedia' | 'renderFrames' | 'exportProject',
-    payload: unknown,
-    timeoutMs: number,
-  ): Promise<T> {
+  private async rpc<T>(action: VideoEngineRpcRequest['action'], payload: unknown, timeoutMs: number): Promise<T> {
     const win = await this.ensureWindow();
     const id = randomUUID();
     return new Promise<T>((resolve, reject) => {
@@ -220,6 +236,7 @@ export class VideoEngineWindow implements VideoEngineBackend {
         reject(new AppError('video.engine_unavailable', `视频引擎操作超时（${action}）`));
       }, timeoutMs);
       this.pending.set(id, {
+        action,
         resolve: resolve as (v: unknown) => void,
         reject,
         timer,
@@ -238,6 +255,15 @@ export class VideoEngineWindow implements VideoEngineBackend {
 
   renderFrames(payload: EngineRenderFramesPayload): Promise<EngineRenderFramesResult> {
     return this.rpc<EngineRenderFramesResult>('renderFrames', payload, 120_000);
+  }
+
+  assetFilmstrip(payload: EngineAssetFilmstripPayload): Promise<EngineAssetFilmstripResult> {
+    return this.rpc<EngineAssetFilmstripResult>('assetFilmstrip', payload, 120_000);
+  }
+
+  assetWaveform(payload: EngineAssetWaveformPayload): Promise<EngineAssetWaveformResult> {
+    // A long file is decoded whole (in windows), which can take a while.
+    return this.rpc<EngineAssetWaveformResult>('assetWaveform', payload, 10 * 60_000);
   }
 
   async exportProjectToFile(request: VideoEngineExportToFileRequest): Promise<VideoEngineExportToFileResult> {
@@ -259,10 +285,10 @@ export class VideoEngineWindow implements VideoEngineBackend {
         assets: request.assets,
         format: request.format,
         quality: request.quality,
+        ...(request.candidates ? { candidates: request.candidates } : {}),
         ...(request.timeUs !== undefined ? { timeUs: request.timeUs } : {}),
-        ...(request.fps !== undefined ? { fps: request.fps } : {}),
-        ...(request.width !== undefined ? { width: request.width } : {}),
-        ...(request.height !== undefined ? { height: request.height } : {}),
+        ...(request.stillQuality !== undefined ? { stillQuality: request.stillQuality } : {}),
+        ...(request.range ? { range: request.range } : {}),
       };
       const result = await this.rpc<EngineExportResult>('exportProject', rpcPayload, 30 * 60_000);
       await writer.writeChain;
@@ -340,5 +366,13 @@ function extForFormat(format: VideoExportFormat): string {
       return '.gif';
     case 'png':
       return '.png';
+    case 'jpeg':
+      return '.jpg';
+    case 'webp':
+      return '.webp';
+    case 'srt':
+      return '.srt';
+    case 'vtt':
+      return '.vtt';
   }
 }

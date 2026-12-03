@@ -34,6 +34,12 @@ export interface CreateMasteredAudioRendererOptions {
   readonly processing?: AelionAudioMasteringOptions;
   readonly signal?: AbortSignal;
   readonly onAnalysisProgress?: (progress: number) => void;
+  /**
+   * Masters only part of the Sequence: request frame 0 is Sequence frame `startFrame`, and loudness is measured over
+   * the `frameCount` frames that are exported. Defaults to the whole Sequence.
+   */
+  readonly startFrame?: number;
+  readonly frameCount?: number;
 }
 
 function channelCountForIr(ir: RenderIr): number {
@@ -78,11 +84,19 @@ export async function createMasteredAudioRenderer(
 ): Promise<MasteredAudioRenderer> {
   const processing = options.processing ?? {};
   const expectedChannelCount = channelCountForIr(options.ir);
-  const totalFrames = sampleIndexAtTime(options.ir.durationUs, options.ir.sampleRate, 'floor');
+  const offsetFrames = options.startFrame ?? 0;
+  if (!Number.isSafeInteger(offsetFrames) || offsetFrames < 0) {
+    throw new RangeError('startFrame must be a non-negative safe integer');
+  }
+  const totalFrames =
+    options.frameCount ?? sampleIndexAtTime(options.ir.durationUs, options.ir.sampleRate, 'floor') - offsetFrames;
+  if (!Number.isSafeInteger(totalFrames) || totalFrames < 0) {
+    throw new RangeError('frameCount must be a non-negative safe integer within the Sequence');
+  }
   const raw = (request: MasteredAudioRequest, signal?: AbortSignal, trackIds?: readonly string[]) =>
     renderIrAudio({
       ir: options.ir,
-      startFrame: request.startFrame,
+      startFrame: request.startFrame + offsetFrames,
       frameCount: request.frameCount,
       channelCount: request.channelCount,
       source: options.source,

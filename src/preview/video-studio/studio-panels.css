@@ -1,0 +1,1663 @@
+/*
+ * The studio's side panels and sheets: the resources panel (ResourcesPanel.tsx), the inspector and its fields
+ * (inspector/*, fields.tsx), menus, and the dialogs (Dialog.tsx, ExportDialog.tsx, ProjectSettingsDialog.tsx).
+ * Fields are the shared gray fill (controls.css); sizes, radii and type from tokens.css; motion from motion.css.
+ */
+
+/* ---------- Resources panel ---------- */
+.vs-resources {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: var(--vs-left);
+  min-height: 0;
+  background: var(--vs-panel);
+}
+.vs-res-tabs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  flex: none;
+  gap: 2px;
+  padding: 6px 6px 4px;
+  border-bottom: 1px solid var(--vs-line);
+}
+.vs-res-tabs > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 0 5px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-label);
+}
+.vs-res-tabs > button > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vs-res-tabs > button:hover {
+  background: var(--ctl-fill);
+  color: var(--text-ink);
+}
+.vs-res-tabs > button[aria-selected='true'] {
+  background: var(--ctl-raised);
+  color: var(--text-ink);
+}
+.vs-res-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 10px 10px 16px;
+  scrollbar-width: thin;
+  animation: motion-fade-in var(--motion-view) ease backwards;
+}
+.vs-res-actions {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.vs-res-actions > .vc-btn {
+  flex: 1;
+}
+.vs-res-section + .vs-res-section {
+  margin-top: 14px;
+}
+.vs-res-section > h4 {
+  margin: 0 2px 8px;
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-heading);
+  letter-spacing: 0.02em;
+}
+.vs-res-note {
+  margin: 8px 2px;
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  line-height: 1.6;
+}
+.vs-res-drop {
+  position: absolute;
+  inset: 6px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--ctl-accent) 10%, var(--vs-panel));
+  box-shadow: inset 0 0 0 2px var(--ctl-accent);
+  color: var(--ctl-accent-strong);
+  font-weight: var(--weight-label);
+  pointer-events: none;
+  animation: motion-fade-in var(--motion-fast) ease backwards;
+}
+
+/* Media: a grid of pictures with name and length. */
+.vs-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px 8px;
+}
+.vs-media {
+  position: relative;
+  min-width: 0;
+}
+.vs-media-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--ctl-fill) var(--vs-poster, none) center / cover no-repeat;
+  box-shadow: inset 0 0 0 1px var(--ctl-line);
+  color: var(--text-muted);
+  cursor: grab;
+  transition:
+    box-shadow var(--motion-fast),
+    scale var(--motion-fast) var(--motion-ease);
+}
+.vs-media[data-kind='audio'] .vs-media-thumb {
+  background: color-mix(in srgb, var(--vs-k-audio) 16%, var(--vs-panel));
+  color: var(--vs-k-audio);
+}
+.vs-media-thumb:hover {
+  box-shadow: inset 0 0 0 2px var(--ctl-accent);
+}
+.vs-media-thumb:active {
+  scale: 0.97;
+}
+.vs-media-thumb > em {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+.vs-media-used {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ctl-accent);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.3);
+}
+.vs-media-add {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.32);
+  color: #fff;
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+.vs-media-thumb:hover > .vs-media-add {
+  opacity: 1;
+}
+.vs-media-name,
+.vs-media-rename {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-micro);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vs-media-rename {
+  height: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--ctl-fill);
+  box-shadow: var(--ctl-focus);
+  color: var(--text-ink);
+  font-family: inherit;
+  outline: none;
+}
+.vs-media-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+.vs-media:hover > .vs-media-remove {
+  opacity: 1;
+}
+
+/* Tiles: a swatch and its name; drag them out or click. */
+.vs-tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+  gap: 8px 6px;
+}
+.vs-tile-grid.is-text {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+}
+.vs-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-micro);
+  cursor: grab;
+  transition:
+    color var(--motion-fast),
+    scale var(--motion-fast) var(--motion-ease);
+}
+.vs-tile:not(:disabled):hover {
+  color: var(--text-ink);
+}
+.vs-tile:not(:disabled):active {
+  scale: 0.96;
+}
+.vs-tile-label {
+  overflow: hidden;
+  line-height: 16px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vs-tile-swatch {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--ctl-fill);
+  box-shadow: inset 0 0 0 1px var(--ctl-line);
+  transition: box-shadow var(--motion-fast);
+}
+.vs-tile:not(:disabled):hover .vs-tile-swatch {
+  box-shadow: inset 0 0 0 2px var(--ctl-accent);
+}
+.vs-tile-swatch.is-effect > i {
+  position: absolute;
+  inset: 0;
+  background: var(--vs-poster, linear-gradient(135deg, #f6b26b 0%, #e06666 35%, #6fa8dc 70%, #93c47d 100%)) center /
+    cover no-repeat;
+  filter: var(--fx, none);
+}
+/* Transitions: shot A (blue) gives way to shot B (warm). A tile rests halfway through and plays on hover. */
+.vs-tile-swatch.is-transition {
+  background: linear-gradient(135deg, #3d6fd8, #6aa3f0);
+}
+.vs-tile-swatch.is-transition > i,
+.vs-tile-swatch.is-transition > b {
+  position: absolute;
+  inset: 0;
+}
+.vs-tile-swatch.is-transition > i {
+  background: linear-gradient(135deg, #e7894c, #f2c46b);
+  opacity: 0;
+}
+.vs-tile-swatch.is-transition > b {
+  display: none;
+}
+.vs-tile .vs-tile-swatch.is-transition > i {
+  animation: vs-tx-fade 1.2s var(--motion-ease) infinite;
+}
+.vs-tile .vs-tile-swatch:is([data-transition^='slide'], [data-transition^='push']) > i {
+  opacity: 1;
+  animation-name: vs-tx-slide;
+}
+.vs-tile .vs-tile-swatch[data-transition$='-right'] > i {
+  --from: -100% 0;
+}
+.vs-tile .vs-tile-swatch[data-transition$='-left'] > i {
+  --from: 100% 0;
+}
+.vs-tile .vs-tile-swatch[data-transition$='-up'] > i {
+  --from: 0 100%;
+}
+.vs-tile .vs-tile-swatch[data-transition$='-down'] > i {
+  --from: 0 -100%;
+}
+.vs-tile .vs-tile-swatch[data-transition^='wipe'] > i {
+  opacity: 1;
+  animation-name: vs-tx-wipe;
+}
+.vs-tile .vs-tile-swatch:is([data-transition='iris'], [data-transition='clock-wipe']) > i {
+  opacity: 1;
+  animation-name: vs-tx-iris;
+}
+.vs-tile .vs-tile-swatch:is([data-transition^='zoom'], [data-transition='spin']) > i {
+  animation-name: vs-tx-zoom;
+}
+.vs-tile .vs-tile-swatch[data-transition='spin'] > i {
+  --turn: 180deg;
+}
+.vs-tile:hover
+  .vs-tile-swatch:is([data-transition='blur-dissolve'], [data-transition='pixelate'], [data-transition='glitch'])
+  > i {
+  animation-name: vs-tx-blur;
+}
+.vs-tile .vs-tile-swatch:is([data-transition='fade-black'], [data-transition='fade-white']) > b {
+  display: block;
+  background: #000;
+  opacity: 0;
+  animation: vs-tx-dip 1.2s ease infinite;
+}
+.vs-tile .vs-tile-swatch[data-transition='fade-white'] > b {
+  background: #fff;
+}
+@keyframes vs-tx-fade {
+  0%,
+  15% {
+    opacity: 0;
+  }
+  70%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes vs-tx-dip {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  45% {
+    opacity: 1;
+  }
+}
+@keyframes vs-tx-slide {
+  0%,
+  15% {
+    translate: var(--from, 100% 0);
+  }
+  70%,
+  100% {
+    translate: 0 0;
+  }
+}
+@keyframes vs-tx-wipe {
+  0%,
+  15% {
+    clip-path: inset(0 100% 0 0);
+  }
+  70%,
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes vs-tx-iris {
+  0%,
+  15% {
+    clip-path: circle(0% at 50% 50%);
+  }
+  70%,
+  100% {
+    clip-path: circle(75% at 50% 50%);
+  }
+}
+@keyframes vs-tx-zoom {
+  0%,
+  15% {
+    opacity: 0;
+    scale: 0.4;
+    rotate: calc(var(--turn, 0deg) * -1);
+  }
+  70%,
+  100% {
+    opacity: 1;
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+@keyframes vs-tx-blur {
+  0%,
+  15% {
+    opacity: 0;
+    filter: blur(6px);
+  }
+  70%,
+  100% {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+/* Animations: a card moving the way the preset moves, on hover. */
+.vs-tile-swatch.is-anim > i,
+.vs-preset-swatch.is-anim::after {
+  position: absolute;
+  inset: 26% 30%;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--vs-k-text) 80%, #fff);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+.vs-preset-swatch.is-anim::after {
+  content: '';
+}
+.vs-tile .vs-tile-swatch.is-anim > i,
+.vs-preset-grid > button .vs-preset-swatch.is-anim::after {
+  animation: vs-anim-fade 1.1s var(--motion-ease) infinite;
+}
+.vs-tile .vs-tile-swatch.is-anim[data-slot='out'] > i,
+.vs-preset-grid > button .vs-preset-swatch.is-anim[data-slot='out']::after {
+  animation-direction: reverse;
+}
+.vs-tile .vs-tile-swatch.is-anim:is([data-anim^='slide'], [data-anim='drop'], [data-anim='rise']) > i,
+.vs-preset-grid
+  > button:hover
+  .vs-preset-swatch.is-anim:is([data-anim^='slide'], [data-anim='drop'], [data-anim='rise'])::after {
+  animation-name: vs-anim-slide;
+}
+.vs-tile-swatch[data-anim='slide-up'] > i,
+.vs-tile-swatch[data-anim='rise'] > i,
+.vs-preset-swatch[data-anim='slide-up']::after,
+.vs-preset-swatch[data-anim='rise']::after {
+  --from: 0 120%;
+}
+.vs-tile-swatch:is([data-anim='slide-down'], [data-anim='drop']) > i,
+.vs-preset-swatch:is([data-anim='slide-down'], [data-anim='drop'])::after {
+  --from: 0 -120%;
+}
+.vs-tile-swatch[data-anim='slide-left'] > i,
+.vs-preset-swatch[data-anim='slide-left']::after {
+  --from: 120% 0;
+}
+.vs-tile-swatch[data-anim='slide-right'] > i,
+.vs-preset-swatch[data-anim='slide-right']::after {
+  --from: -120% 0;
+}
+.vs-tile .vs-tile-swatch.is-anim:is([data-anim^='zoom'], [data-anim='pop']) > i,
+.vs-preset-grid > button .vs-preset-swatch.is-anim:is([data-anim^='zoom'], [data-anim='pop'])::after {
+  animation-name: vs-anim-zoom;
+}
+.vs-tile-swatch[data-anim='zoom-out'] > i,
+.vs-preset-swatch[data-anim='zoom-out']::after {
+  --scale: 1.8;
+}
+.vs-tile .vs-tile-swatch.is-anim[data-anim='spin'] > i,
+.vs-preset-grid > button .vs-preset-swatch.is-anim[data-anim='spin']::after {
+  animation-name: vs-anim-spin;
+}
+.vs-tile .vs-tile-swatch.is-anim[data-slot='loop'] > i,
+.vs-preset-grid > button .vs-preset-swatch.is-anim[data-slot='loop']::after {
+  animation: vs-anim-loop 0.9s ease-in-out infinite alternate;
+  animation-direction: alternate;
+}
+@keyframes vs-anim-fade {
+  0%,
+  10% {
+    opacity: 0;
+  }
+  60%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes vs-anim-slide {
+  0%,
+  10% {
+    opacity: 0;
+    translate: var(--from, 0 120%);
+  }
+  60%,
+  100% {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes vs-anim-zoom {
+  0%,
+  10% {
+    opacity: 0;
+    scale: var(--scale, 0.3);
+  }
+  60%,
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@keyframes vs-anim-spin {
+  0%,
+  10% {
+    opacity: 0;
+    rotate: -180deg;
+    scale: 0.5;
+  }
+  60%,
+  100% {
+    opacity: 1;
+    rotate: 0deg;
+    scale: 1;
+  }
+}
+@keyframes vs-anim-loop {
+  from {
+    scale: 0.9;
+    translate: 0 6%;
+  }
+  to {
+    scale: 1.06;
+    translate: 0 -6%;
+  }
+}
+/* Every preview rests mid-way and plays while the pointer is over it. */
+:is(.vs-tile-swatch, .vs-preset-swatch) > :is(i, b),
+.vs-preset-swatch.is-anim::after {
+  animation-play-state: paused !important;
+  animation-delay: -0.55s !important;
+}
+/* An animation rests a third of the way in, where the presets still look different. */
+.vs-tile-swatch.is-anim > i,
+.vs-preset-swatch.is-anim::after {
+  animation-delay: -0.3s !important;
+}
+.vs-tile:hover .vs-tile-swatch > :is(i, b),
+.vs-preset-grid > button:hover .vs-preset-swatch.is-anim::after {
+  animation-play-state: running !important;
+}
+.vs-text-sample {
+  display: grid;
+  place-items: center;
+  height: 54px;
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, #2a2f3a, #46506a);
+  box-shadow: inset 0 0 0 1px var(--ctl-line);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: box-shadow var(--motion-fast);
+}
+.vs-tile:not(:disabled):hover .vs-text-sample {
+  box-shadow: inset 0 0 0 2px var(--ctl-accent);
+}
+.vs-text-sample[data-preset='title'] {
+  font-size: 17px;
+  font-weight: 800;
+}
+.vs-text-sample[data-preset='subtitle'] {
+  font-size: 12px;
+  font-weight: 500;
+}
+.vs-text-sample[data-preset='outline'] {
+  color: #ffe14d;
+  font-size: 17px;
+  font-weight: 900;
+  -webkit-text-stroke: 1.5px #111;
+  paint-order: stroke fill;
+}
+.vs-text-sample[data-preset='label'] {
+  justify-items: start;
+  font-size: 12px;
+}
+.vs-text-sample[data-preset='label'] {
+  text-shadow: none;
+  background:
+    linear-gradient(#2f80ed, #2f80ed) 8px 50% / 44px 20px no-repeat,
+    linear-gradient(135deg, #2a2f3a, #46506a);
+  padding-left: 14px;
+}
+.vs-text-sample[data-preset='lower-third'] {
+  align-items: end;
+  justify-items: start;
+  padding-bottom: 8px;
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.6)) 6px calc(100% - 6px) / 70% 18px no-repeat,
+    linear-gradient(135deg, #2a2f3a, #46506a);
+  font-size: 11px;
+  padding-left: 10px;
+}
+.vs-text-sample[data-preset='caption'] {
+  align-items: end;
+  padding-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55)) 50% calc(100% - 4px) / 86% 18px no-repeat,
+    linear-gradient(135deg, #2a2f3a, #46506a);
+}
+
+/* ---------- Inspector ---------- */
+.vs-inspector {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: var(--vs-right);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--vs-panel);
+}
+.vs-inspector-body {
+  --vs-k: var(--vs-k-video);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  animation: motion-fade-in var(--motion-view) ease backwards;
+}
+.vs-inspector-body[data-kind='image'] {
+  --vs-k: var(--vs-k-image);
+}
+.vs-inspector-body:is([data-kind='text'], [data-kind='caption']) {
+  --vs-k: var(--vs-k-text);
+}
+.vs-inspector-body[data-kind='audio'] {
+  --vs-k: var(--vs-k-audio);
+}
+.vs-inspector-body[data-kind='shape'] {
+  --vs-k: var(--vs-k-shape);
+}
+.vs-inspector-body.is-project {
+  padding-bottom: 12px;
+  overflow: hidden auto;
+}
+.vs-inspector-body.is-project > .vs-empty-note {
+  flex: 1;
+}
+.vs-inspector-head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  padding: 12px 14px 10px;
+}
+.vs-inspector-title {
+  flex: 1;
+  min-width: 0;
+}
+.vs-inspector-title strong {
+  display: block;
+  overflow: hidden;
+  font-size: var(--text-small);
+  font-weight: var(--weight-heading);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.vs-inspector-title small {
+  display: block;
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vs-name-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--ctl-fill);
+  box-shadow: var(--ctl-focus);
+  color: var(--text-ink);
+  font: var(--weight-heading) var(--text-small) / 1 var(--font-ui);
+  outline: none;
+}
+.vs-thumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--vs-k) 16%, var(--vs-panel)) var(--vs-poster, none) center / cover no-repeat;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vs-k) 30%, transparent);
+  color: color-mix(in srgb, var(--vs-k) 70%, var(--text-ink));
+}
+.vs-thumb.is-multi {
+  font-size: var(--text-control);
+  font-weight: var(--weight-heading);
+}
+.vs-thumb.is-marker {
+  background: color-mix(in srgb, var(--mc) 18%, var(--vs-panel));
+  box-shadow: none;
+  color: var(--mc);
+}
+.vs-thumb.is-cut {
+  background: var(--ctl-accent-soft);
+  box-shadow: none;
+  color: var(--ctl-accent-strong);
+}
+/* Tabs under the head: an underlined row, scrolling sideways when narrow. */
+.vs-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--vs-line);
+  scrollbar-width: none;
+}
+.vs-tabs > button {
+  position: relative;
+  flex: none;
+  height: 34px;
+  padding: 0 9px;
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+}
+.vs-tabs > button:hover {
+  color: var(--text-ink);
+}
+.vs-tabs > button[aria-selected='true'] {
+  color: var(--text-ink);
+}
+.vs-tabs > button[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  right: 9px;
+  bottom: -1px;
+  left: 9px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ctl-accent);
+}
+.vs-inspector-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 2px 0 16px;
+  scrollbar-width: thin;
+  animation: motion-fade-in var(--motion-menu) ease backwards;
+}
+.vs-inspector-hint {
+  margin: 10px 14px 0;
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+}
+.vs-section {
+  padding: 10px 14px 6px;
+}
+.vs-section + .vs-section {
+  border-top: 1px solid var(--vs-line);
+}
+.vs-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  margin-bottom: 4px;
+}
+.vs-section-head > h4 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-heading);
+}
+.vs-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.vs-link-btn {
+  padding: 0 4px;
+  color: var(--ctl-accent);
+  font-size: var(--text-caption);
+}
+.vs-link-btn:not(:disabled):hover {
+  color: var(--ctl-accent-strong);
+}
+.vs-link-btn:disabled {
+  opacity: 0.42;
+}
+/* A property: label, control and keyframe toggle on one line. */
+.vs-prop {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--size-md);
+  padding: 2px 0;
+}
+.vs-prop.is-wide {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.vs-prop-label {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vs-prop-label.is-scrub {
+  cursor: ew-resize;
+  user-select: none;
+}
+.vs-prop-label.is-scrub:hover {
+  color: var(--ctl-accent-strong);
+}
+.vs-prop-control {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.vs-prop-control > :is(.aelion-select, .vs-input, .vs-slider, .vc-seg, .vs-pair, .vs-color, .vs-number) {
+  flex: 1;
+  min-width: 0;
+}
+.vs-prop-control > .aelion-select {
+  min-height: var(--size-md);
+  height: var(--size-md);
+  padding-block: 0;
+  padding-left: 10px;
+  font-size: var(--text-small);
+}
+.vs-prop-value {
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.vs-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vs-pair > * {
+  flex: 1;
+  min-width: 0;
+}
+.vs-pair > :is(.vs-lock, .vs-switch, .vs-style-btn, .vc-icon-btn) {
+  flex: none;
+}
+.vs-lock,
+.vs-style-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+}
+.vs-lock:hover,
+.vs-style-btn:not(:disabled):hover {
+  background: var(--ctl-fill-hover);
+  color: var(--text-ink);
+}
+.vs-lock[aria-pressed='true'],
+.vs-style-btn[aria-pressed='true'] {
+  background: var(--ctl-accent-soft);
+  color: var(--ctl-accent-strong);
+}
+.vs-style-btn {
+  width: var(--size-md);
+  height: var(--size-md);
+  border-radius: var(--radius-md);
+  background: var(--ctl-fill);
+  font-family: Georgia, serif;
+  font-size: 15px;
+  font-weight: 700;
+}
+.vs-style-btn.is-italic {
+  font-style: italic;
+}
+.vs-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+.vs-tool-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0;
+}
+.vs-empty-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 120px;
+  padding: 16px 24px;
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* ---------- Fields ---------- */
+.vs-input,
+.vs-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--ctl-fill);
+  color: var(--text-ink);
+  font: var(--weight-body) var(--text-small) / 1.5 var(--font-ui);
+  outline: none;
+  transition:
+    background-color var(--motion-fast),
+    box-shadow var(--motion-fast);
+}
+.vs-input {
+  height: var(--size-md);
+  padding: 0 10px;
+}
+.vs-input.is-mono {
+  font-variant-numeric: tabular-nums;
+}
+.vs-textarea {
+  display: block;
+  min-height: 64px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+.vs-input:hover,
+.vs-textarea:hover {
+  background: var(--ctl-fill-hover);
+}
+.vs-input:focus-visible,
+.vs-input:focus,
+.vs-textarea:focus {
+  background: light-dark(rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.1));
+  box-shadow: var(--ctl-focus);
+}
+/* A number: right-aligned digits, with its unit muted after them. */
+.vs-number {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--size-md);
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  background: var(--ctl-fill);
+  transition:
+    background-color var(--motion-fast),
+    box-shadow var(--motion-fast);
+}
+.vs-number:hover {
+  background: var(--ctl-fill-hover);
+}
+.vs-number:focus-within {
+  background: light-dark(rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.1));
+  box-shadow: var(--ctl-focus);
+}
+.vs-number[data-disabled] {
+  opacity: 0.5;
+}
+.vs-number > input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-ink);
+  font: var(--weight-label) var(--text-small) / 1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  outline: none;
+}
+.vs-number > em {
+  flex: none;
+  margin-left: 4px;
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+  font-style: normal;
+}
+.vs-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vs-slider > .vc-range {
+  flex: 1;
+  min-width: 40px;
+}
+.vs-slider > .vs-number {
+  flex: none;
+}
+.vs-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: var(--size-md);
+  padding: 0 10px 0 7px;
+  border-radius: var(--radius-md);
+  background: var(--ctl-fill);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.vs-color:hover {
+  background: var(--ctl-fill-hover);
+}
+.vs-color:focus-within {
+  box-shadow: var(--ctl-focus);
+}
+.vs-color[data-disabled] {
+  opacity: 0.5;
+}
+.vs-color > input,
+.vs-color-dot {
+  appearance: none;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: 0 0 0 1px var(--ctl-line);
+  outline: none;
+  cursor: pointer;
+}
+.vs-color-dot {
+  width: 26px;
+  height: 26px;
+}
+:is(.vs-color > input, .vs-color-dot)::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+:is(.vs-color > input, .vs-color-dot)::-webkit-color-swatch {
+  border: 0;
+  border-radius: 50%;
+}
+/* The app's switch (look from controls.css), laid out here. */
+.vs-root .plugin-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.vs-root .plugin-switch > span {
+  display: block;
+  border-radius: 50%;
+}
+.vs-seg {
+  display: flex !important;
+}
+.vs-seg > button {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px !important;
+}
+.vs-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vs-swatches > button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--mc);
+  transition:
+    box-shadow var(--motion-fast),
+    scale var(--motion-fast) var(--motion-ease);
+}
+.vs-swatches > button:hover {
+  scale: 1.1;
+}
+.vs-swatches > button[aria-checked='true'] {
+  box-shadow:
+    0 0 0 2px var(--vs-panel),
+    0 0 0 4px var(--mc);
+}
+/* ◆: the keyframe toggle, with arrows to the neighbouring keyframes once animated. */
+.vs-keyframe {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+.vs-keyframe > button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+}
+.vs-keyframe > button:not(:disabled):hover {
+  background: var(--ctl-fill-hover);
+  color: var(--text-ink);
+}
+.vs-keyframe > button:disabled {
+  opacity: 0.35;
+}
+.vs-keyframe-step {
+  width: 16px !important;
+}
+.vs-keyframe[data-state='animated'] > .vs-keyframe-toggle,
+.vs-keyframe[data-state='on'] > .vs-keyframe-toggle {
+  color: var(--ctl-accent);
+}
+
+/* ---------- Effect stack ---------- */
+.vs-effects-head {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 14px 6px;
+}
+.vs-add-effect {
+  position: relative;
+}
+.vs-effect-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: 280px;
+  max-height: 360px;
+  overflow: auto;
+}
+.vs-effect-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0 10px;
+  list-style: none;
+}
+.vs-effect {
+  position: relative;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ctl-fill) 70%, transparent);
+  transition: opacity var(--motion-fast);
+}
+.vs-effect.is-off > .vs-effect-body {
+  opacity: 0.5;
+}
+.vs-effect.drop-before::before,
+.vs-effect.drop-after::after {
+  content: '';
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ctl-accent);
+}
+.vs-effect.drop-before::before {
+  top: -5px;
+}
+.vs-effect.drop-after::after {
+  bottom: -5px;
+}
+.vs-effect > header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 4px 0 2px;
+  cursor: grab;
+}
+.vs-effect-grip {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  color: var(--text-muted);
+}
+.vs-effect-name {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  color: var(--text-ink);
+  font-size: var(--text-small);
+  font-weight: var(--weight-label);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vs-effect-name > svg {
+  flex: none;
+  color: var(--text-muted);
+  rotate: 90deg;
+  transition: rotate var(--motion-menu) var(--motion-ease);
+}
+.vs-effect-name[aria-expanded='false'] > svg {
+  rotate: 0deg;
+}
+.vs-effect-body {
+  padding: 0 10px 8px;
+}
+.vs-effect-body .vs-prop {
+  grid-template-columns: 58px minmax(0, 1fr) auto;
+}
+
+/* ---------- Presets (animations, speed ramps, transitions) ---------- */
+.vs-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+  gap: 8px 6px;
+  margin: 4px 0 8px;
+}
+.vs-preset-grid > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-micro);
+  line-height: 16px;
+  white-space: nowrap;
+}
+.vs-preset-grid > button:not(:disabled):hover {
+  color: var(--text-ink);
+}
+.vs-preset-swatch {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--ctl-fill);
+  transition: box-shadow var(--motion-fast);
+}
+.vs-preset-swatch.is-none::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 25%;
+  width: 50%;
+  height: 1.5px;
+  background: var(--text-muted);
+  rotate: -35deg;
+}
+.vs-preset-swatch.is-curve {
+  padding: 4px;
+  box-sizing: border-box;
+  fill: none;
+  stroke: var(--ctl-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.vs-preset-swatch.is-transition {
+  background: linear-gradient(90deg, #3d6fd8 0 48%, #e7894c 52% 100%);
+}
+.vs-preset-grid > button:not(:disabled):hover .vs-preset-swatch {
+  box-shadow: inset 0 0 0 1.5px var(--ctl-line);
+}
+.vs-preset-grid > button:is([aria-checked='true'], [aria-pressed='true']) {
+  color: var(--ctl-accent-strong);
+  font-weight: var(--weight-heading);
+}
+.vs-preset-grid > button:is([aria-checked='true'], [aria-pressed='true']) .vs-preset-swatch {
+  box-shadow: inset 0 0 0 2px var(--ctl-accent);
+}
+
+/* ---------- Menus ---------- */
+.vs-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px;
+  border-radius: var(--ctl-menu-radius);
+  background: var(--surface-float);
+  box-shadow: var(--elev-2);
+  animation: motion-menu-in var(--motion-menu) var(--motion-ease) backwards;
+}
+.vs-menu > button,
+.vs-menu-grid > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: var(--size-sm);
+  padding: 0 10px;
+  border-radius: var(--ctl-item-radius);
+  color: var(--text-ink);
+  font-size: var(--text-small);
+  text-align: left;
+  white-space: nowrap;
+}
+.vs-menu > button:not(:disabled):is(:hover, :focus-visible),
+.vs-menu-grid > button:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--ctl-fill-hover);
+  outline: none;
+}
+.vs-menu > button:disabled {
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+.vs-menu > button.is-danger {
+  color: var(--ctl-danger);
+}
+.vs-menu > button.is-danger:not(:disabled):hover {
+  background: var(--ctl-danger-soft);
+}
+.vs-menu kbd {
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-micro);
+}
+.vs-menu > hr {
+  width: 100%;
+  height: 1px;
+  margin: 4px 0;
+  border: 0;
+  background: var(--ctl-line);
+}
+.vs-menu-label {
+  padding: 4px 10px 2px;
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-label);
+}
+.vs-menu-group + .vs-menu-group {
+  margin-top: 4px;
+}
+.vs-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+}
+.vs-menu-grid > button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vs-menu-seg {
+  display: flex;
+  gap: 2px;
+  margin: 2px 6px 4px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--ctl-fill);
+}
+.vs-menu-seg > button {
+  flex: 1;
+  height: 24px;
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+}
+.vs-menu-seg > button[aria-pressed='true'] {
+  background: var(--surface-float);
+  box-shadow: var(--elev-1);
+  color: var(--text-ink);
+}
+.vs-context-menu {
+  position: fixed;
+  z-index: 200;
+  min-width: 220px;
+}
+
+/* ---------- Dialogs: a sheet over the studio ---------- */
+.vs-dialog-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background-color: var(--dim);
+  animation: motion-dim-in var(--motion-pop) ease backwards;
+}
+.vs-dialog {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: var(--surface-float);
+  box-shadow: var(--elev-3);
+  outline: none;
+  animation: motion-pop-in var(--motion-pop) var(--motion-ease) backwards;
+}
+.motion-presence[data-leaving] .vs-dialog-layer {
+  animation: motion-dim-out var(--motion-exit) ease forwards;
+}
+.motion-presence[data-leaving] .vs-dialog {
+  animation: motion-pop-out var(--motion-exit) var(--motion-exit-ease) forwards;
+}
+.vs-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  min-height: 56px;
+  padding: 0 12px 0 24px;
+}
+.vs-dialog-head > h2 {
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: var(--weight-heading);
+}
+.vs-dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 24px 16px;
+}
+.vs-dialog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: none;
+  gap: 8px;
+  padding: 14px 24px 18px;
+  border-top: 1px solid var(--vs-line);
+}
+.vs-dialog-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vs-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.vs-form-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 14px;
+}
+.vs-form-row > .vs-form-hint {
+  grid-column: 2;
+}
+.vs-form-label {
+  padding-top: 8px;
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+  font-weight: var(--weight-label);
+}
+.vs-form-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+.vs-form-field > .aelion-select {
+  min-height: var(--size-lg);
+}
+.vs-form-field > .vs-pair > .vs-number,
+.vs-form-field > .vs-number {
+  height: var(--size-lg);
+}
+.vs-form-field > .vs-input {
+  height: var(--size-lg);
+  font-size: var(--text-control);
+}
+.vs-form-hint {
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+}
+.vs-form-error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--ctl-danger-soft);
+  color: var(--ctl-danger);
+  font-size: var(--text-caption);
+}
+.vs-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+.vs-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: var(--size-lg);
+  padding: 0 4px 0 12px;
+  border-radius: var(--radius-md);
+  background: var(--ctl-fill);
+}
+.vs-path > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.vs-format-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+  gap: 6px;
+}
+.vs-format-grid > button,
+.vs-aspect-grid > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  height: 48px;
+  padding: 0 4px;
+  border-radius: var(--radius-md);
+  background: var(--ctl-fill);
+  color: var(--text-ink);
+}
+.vs-format-grid > button > b,
+.vs-aspect-grid > button > b {
+  font-size: var(--text-small);
+  font-weight: var(--weight-heading);
+}
+.vs-format-grid > button > small,
+.vs-aspect-grid > button > small {
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+}
+.vs-format-grid > button:not(:disabled):hover,
+.vs-aspect-grid > button:hover {
+  background: var(--ctl-fill-hover);
+}
+.vs-format-grid > button[aria-checked='true'],
+.vs-aspect-grid > button[aria-checked='true'] {
+  background: var(--ctl-accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--ctl-accent);
+  color: var(--ctl-accent-strong);
+}
+.vs-format-grid > button:disabled {
+  opacity: 0.4;
+}
+.vs-aspect-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.vs-aspect-grid > button {
+  height: 72px;
+  gap: 3px;
+}
+.vs-aspect-shape {
+  display: block;
+  max-width: 26px;
+  max-height: 26px;
+  margin-bottom: 3px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  opacity: 0.7;
+}
+/* Shortcuts: three columns of name and key caps. */
+.vs-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px 24px;
+}
+.vs-shortcuts h3 {
+  margin: 4px 0 8px;
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-heading);
+}
+.vs-shortcuts dl {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+.vs-shortcuts dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+.vs-shortcuts dt {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-ink);
+  font-size: var(--text-caption);
+}
+.vs-shortcuts dd {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  margin: 0;
+}
+.vs-shortcuts kbd {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  background: var(--ctl-fill);
+  box-shadow: inset 0 -1px 0 var(--ctl-line);
+  color: var(--text-secondary);
+  font: var(--weight-label) var(--text-micro) / 22px var(--font-ui);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vs-res-body,
+  .vs-res-drop,
+  .vs-inspector-body,
+  .vs-inspector-scroll,
+  .vs-menu,
+  .vs-dialog-layer,
+  .vs-dialog {
+    animation: none;
+  }
+  .vs-tile *,
+  .vs-preset-swatch::after {
+    animation: none !important;
+  }
+  .vs-media-thumb,
+  .vs-tile,
+  .vs-swatches > button,
+  .vs-effect-name > svg {
+    transition: none;
+  }
+}

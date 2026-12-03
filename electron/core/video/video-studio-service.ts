@@ -6,17 +6,20 @@ import { basename, extname, join, resolve } from 'node:path';
 import type { AelionProject } from '@aelionsdk/project-schema';
 import { AppError } from '../../../shared/errors';
 import type { ScreenReference } from '../../../shared/types/core';
-import { sameFootage, soundOfPicture } from '../../../shared/preview/video-clip-sound';
 import {
   VIDEO_ASPECT_DIMENSIONS,
   type VideoAspectPreset,
+  type VideoAssetFilmstripInput,
   type VideoAssetInfo,
+  type VideoAssetWaveform,
+  type VideoAssetWaveformInput,
   type VideoEditRequest,
   type VideoEditResult,
   type VideoEngineState,
   type VideoExportFormat,
   type VideoExportJob,
   type VideoExportRequest,
+  type VideoFilmstripFrame,
   type VideoMediaAnalyzeInput,
   type VideoMediaPosterInput,
   type VideoMediaPosterResult,
@@ -33,6 +36,16 @@ import {
 import type { EngineAssetRef, EngineCapabilitiesResult } from '../../windows/video-engine-entry';
 import type { VideoEngineBackend } from '../../windows/video-engine-window';
 import { VideoMediaTokenRegistry } from './video-engine-protocol';
+import { recognizeCaptions, type CaptionSpeech, type DecodeAudio } from './video-captions';
+import {
+  planVideoExport,
+  scaleProjectForExport,
+  serializeCaptions,
+  validateExportRequest,
+  VIDEO_EXPORT_FORMATS,
+  VideoStudioMedia,
+  type VideoStudioDialogs,
+} from './video-studio-media';
 import {
   inferMediaKindAndMime,
   STANDARD_TRACK_IDS,
@@ -73,6 +86,12 @@ export interface VideoStudioServiceDeps {
   resolveHostPath?: (rawPath: string) => string;
   /** Notify UI state listeners on project/export changes. */
   changed?: () => void;
+  /** File dialogs for importing media and choosing where exports go; Electron's own by default. */
+  dialogs?: VideoStudioDialogs;
+  /** Speech recognition for auto_captions; without it auto_captions fails. */
+  speech?: CaptionSpeech;
+  /** The system's audio decoder, for the sound of video and compressed audio files (auto_captions). */
+  decodeAudio?: DecodeAudio;
 }
 
 function extForExportFormat(format: VideoExportFormat): string {
@@ -87,6 +106,14 @@ function extForExportFormat(format: VideoExportFormat): string {
       return '.gif';
     case 'png':
       return '.png';
+    case 'jpeg':
+      return '.jpg';
+    case 'webp':
+      return '.webp';
+    case 'srt':
+      return '.srt';
+    case 'vtt':
+      return '.vtt';
   }
 }
 
@@ -123,80 +150,6 @@ function canvasForMedia(
   return { aspect, width, height, ...(fps ? { fps } : {}) };
 }
 
-type EditOperation = VideoEditRequest['operations'][number];
-
-/** Edits that change where or what a video's picture plays, which its sound has to follow to stay in sync. */
-const FOLLOWED_BY_SOUND = new Set<EditOperation['op']>([
-  'split_clip',
-  'trim_clip',
-  'delete_clip',
-  'replace_asset',
-  'remove_silence',
-]);
-
-/**
- * A video's picture and its sound sit on two tracks as two clips of the same asset at the same place (see
- * sameFootage). Edits made to the picture are made to its sound right after, so the two stay in sync: cutting,
- * trimming, deleting and replacing it, its speed, and removing silence (from either one). The picture has no sound of
- * its own, so its volume, pan and fades, and their keyframes, go to its sound. A request that already makes the same
- * edit to the sound itself is left as it is.
- */
-function withSoundPartners(
-  operations: VideoEditRequest['operations'],
-  project: () => VideoProjectDetail,
-): VideoEditRequest['operations'] {
-  if (!operations.some((op) => FOLLOWED_BY_SOUND.has(op.op) || op.op === 'set_clip_style' || op.op === 'set_keyframes'))
-    return operations;
-  const { tracks, assets } = project();
-  const clips = tracks.flatMap((track) => track.clips);
-  const clipOf = (op: EditOperation) => ('clipId' in op ? clips.find((clip) => clip.id === op.clipId) : undefined);
-  const made = new Set(operations.flatMap((op) => ('clipId' in op && op.clipId ? [`${op.op}:${op.clipId}`] : [])));
-  const edits: VideoEditRequest['operations'] = [];
-  for (const op of operations) {
-    const clip = clipOf(op);
-    const sound = clip && soundOfPicture(tracks, clip);
-    if (op.op === 'set_clip_style') {
-      if (!sound) {
-        edits.push(op);
-        continue;
-      }
-      const { gainDb, pan, fadeInUs, fadeOutUs, ...own } = op;
-      const audio = Object.fromEntries(
-        Object.entries({ gainDb, pan, fadeInUs, fadeOutUs, rate: op.rate }).filter(([, value]) => value !== undefined),
-      );
-      edits.push(own);
-      if (Object.keys(audio).length) edits.push({ op: 'set_clip_style', clipId: sound.id, style: {}, ...audio });
-      continue;
-    }
-    if (op.op === 'set_keyframes') {
-      edits.push(sound && (op.property === 'gain' || op.property === 'pan') ? { ...op, clipId: sound.id } : op);
-      continue;
-    }
-    edits.push(op);
-    if (!clip || !FOLLOWED_BY_SOUND.has(op.op)) continue;
-    const partners =
-      op.op === 'remove_silence' ? clips.filter((other) => sameFootage(other, clip)) : sound ? [sound] : [];
-    for (const partner of partners) {
-      const key = `${op.op}:${partner.id}`;
-      if (made.has(key)) continue;
-      made.add(key);
-      if (op.op === 'split_clip') edits.push({ op: 'split_clip', clipId: partner.id, atUs: op.atUs });
-      else if (op.op === 'replace_asset') {
-        // New footage brings its own sound; a still or a silent video leaves none to play.
-        const asset = assets.find((item) => item.id === op.assetId);
-        edits.push(
-          asset?.kind === 'video' && asset.hasAudio !== false
-            ? { ...op, clipId: partner.id }
-            : { op: 'delete_clip', clipId: partner.id },
-        );
-      } else if (op.op === 'trim_clip' || op.op === 'delete_clip' || op.op === 'remove_silence') {
-        edits.push({ ...op, clipId: partner.id });
-      }
-    }
-  }
-  return edits;
-}
-
 export class VideoStudioService {
   private readonly posterDir: string;
   private readonly posterMemory = new Map<string, CachedPosterDiskEntry>();
@@ -204,10 +157,16 @@ export class VideoStudioService {
   private readonly queue: ExportQueueEntry[] = [];
   private runningJob?: ExportQueueEntry;
   private cachedCapabilities?: EngineCapabilitiesResult;
+  private readonly media: VideoStudioMedia;
 
   constructor(private readonly deps: VideoStudioServiceDeps) {
     this.posterDir = join(deps.dataDir, 'video-posters');
     mkdirSync(this.posterDir, { recursive: true });
+    this.media = new VideoStudioMedia({
+      projects: deps.projects,
+      engine: deps.engine,
+      ...(deps.dialogs ? { dialogs: deps.dialogs } : {}),
+    });
   }
 
   get projects(): VideoProjects {
@@ -381,11 +340,23 @@ export class VideoStudioService {
     return probe;
   }
 
-  async editProject(input: VideoEditRequest): Promise<VideoEditResult> {
-    const request = {
-      ...input,
-      operations: withSoundPartners(input.operations, () => this.getProject(input.projectId)),
-    };
+  /**
+   * Applies an edit request. A video's picture and its sound are linked in the document, so edits to one reach the
+   * other there. auto_captions runs first: the speech it recognizes becomes import_subtitles in its place.
+   */
+  async editProject(
+    input: VideoEditRequest,
+    signal: AbortSignal = new AbortController().signal,
+  ): Promise<VideoEditResult> {
+    const request = { ...input, operations: [...input.operations] };
+    const captionWarnings: string[] = [];
+    if (request.operations.some((op) => op.op === 'auto_captions')) {
+      request.operations = await this.expandAutoCaptions(request, signal, captionWarnings);
+      if (!request.operations.length) {
+        const project = this.deps.projects.get(request.projectId);
+        return { project, revision: project.revision, applied: 0, warnings: captionWarnings };
+      }
+    }
     // Auto-run silence / beat analysis if requested operations rely on probe metadata that hasn't been gathered yet
     const needsSilence = request.operations.some((op) => op.op === 'remove_silence');
     const needsBeats = request.operations.some((op) => op.op === 'snap_to_beats');
@@ -437,7 +408,47 @@ export class VideoStudioService {
 
     const result = this.deps.projects.edit(request);
     this.deps.changed?.();
-    return result;
+    if (!captionWarnings.length) return result;
+    return { ...result, warnings: [...captionWarnings, ...(result.warnings ?? [])] };
+  }
+
+  /** Each auto_captions operation as the import_subtitles of what it recognizes (or nothing, with a warning). */
+  private async expandAutoCaptions(
+    request: VideoEditRequest,
+    signal: AbortSignal,
+    warnings: string[],
+  ): Promise<VideoEditRequest['operations']> {
+    const { speech, decodeAudio } = this.deps;
+    if (!speech) throw new AppError('video.speech_unavailable', '自动字幕需要语音识别，这里不可用');
+    const detail = this.deps.projects.get(request.projectId);
+    const operations: VideoEditRequest['operations'] = [];
+    for (const op of request.operations) {
+      if (op.op !== 'auto_captions') {
+        operations.push(op);
+        continue;
+      }
+      const cues = await recognizeCaptions(
+        op,
+        detail,
+        {
+          speech,
+          ...(decodeAudio ? { decodeAudio } : {}),
+          assetPath: (assetId) => this.deps.projects.resolveAssetPath(request.projectId, assetId).path,
+        },
+        signal,
+        warnings,
+      );
+      if (!cues.length) continue;
+      operations.push({
+        op: 'import_subtitles',
+        format: 'cues',
+        cues,
+        ...(op.replaceExisting ? { replaceExisting: true } : {}),
+        ...(op.box ? { box: op.box } : {}),
+        ...(op.style ? { style: op.style } : {}),
+      });
+    }
+    return operations;
   }
 
   async renderFrames(input: VideoProjectFrameInput): Promise<VideoProjectFrameResult> {
@@ -515,6 +526,7 @@ export class VideoStudioService {
   }
 
   startExport(request: VideoExportRequest): VideoExportJob {
+    validateExportRequest(request);
     // Validate project exists up front
     const detail = this.deps.projects.get(request.projectId);
     const jobId = `exp_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
@@ -611,23 +623,34 @@ export class VideoStudioService {
           : resolve(request.outputPath)
         : join(this.deps.projects.exportsDir(request.projectId), defaultName);
 
-      const res = await this.deps.engine.exportProjectToFile({
-        jobId: job.id,
-        projectJson: project as AelionProject,
-        assets: assetRefs,
-        format: request.format,
-        quality: request.quality ?? 'standard',
-        outputPath,
-        ...(request.timeUs !== undefined ? { timeUs: request.timeUs } : {}),
-        ...(request.fps !== undefined ? { fps: request.fps } : {}),
-        ...(request.width !== undefined ? { width: request.width } : {}),
-        ...(request.height !== undefined ? { height: request.height } : {}),
-        onProgress: (evt) => {
-          job.progress = Math.max(0, Math.min(1, evt.progress));
-          job.stage = evt.stage;
-          this.deps.changed?.();
-        },
+      const sequence = (project as AelionProject).sequences[(project as AelionProject).settings.defaultSequenceId];
+      if (!sequence) throw new AppError('video.invalid_operation', '项目缺少主序列');
+      const plan = planVideoExport(request, {
+        width: sequence.format.width,
+        height: sequence.format.height,
+        frameRate: sequence.format.frameRate,
+        durationUs: detail.durationUs,
       });
+      const res =
+        request.format === 'srt' || request.format === 'vtt'
+          ? this.writeCaptions(project as AelionProject, request.format, plan.range, outputPath)
+          : await this.deps.engine.exportProjectToFile({
+              jobId: job.id,
+              projectJson: scaleProjectForExport(project as AelionProject, plan.width, plan.height, plan.frameRate),
+              assets: assetRefs,
+              format: request.format,
+              quality: request.quality ?? 'standard',
+              outputPath,
+              ...(plan.candidates.length ? { candidates: plan.candidates } : {}),
+              ...(plan.timeUs !== undefined ? { timeUs: plan.timeUs } : {}),
+              ...(plan.stillQuality !== undefined ? { stillQuality: plan.stillQuality } : {}),
+              ...(plan.range ? { range: plan.range } : {}),
+              onProgress: (evt) => {
+                job.progress = Math.max(0, Math.min(1, evt.progress));
+                job.stage = evt.stage;
+                this.deps.changed?.();
+              },
+            });
 
       job.format = res.negotiatedFormat;
       job.negotiatedCodec = res.negotiatedCodec;
@@ -664,6 +687,26 @@ export class VideoStudioService {
 
     this.deps.changed?.();
     entry.resolveWait({ ...job });
+  }
+
+  /** SRT and WebVTT need no engine: the caption clips are written out directly. */
+  private writeCaptions(
+    project: AelionProject,
+    format: 'srt' | 'vtt',
+    range: { startUs: number; endUs: number } | undefined,
+    outputPath: string,
+  ): { negotiatedFormat: VideoExportFormat; negotiatedCodec: string; bytesWritten: number; outputPath: string } {
+    const { text, cueCount } = serializeCaptions(project, format, range);
+    if (cueCount === 0) throw new AppError('video.invalid_operation', '时间线上没有字幕可导出');
+    const bytes = Buffer.from(text, 'utf8');
+    mkdirSync(join(outputPath, '..'), { recursive: true });
+    writeFileSync(outputPath, bytes);
+    return {
+      negotiatedFormat: format,
+      negotiatedCodec: format === 'srt' ? 'subrip' : 'webvtt',
+      bytesWritten: bytes.length,
+      outputPath,
+    };
   }
 
   private async resolveSourceToToken(source: VideoMediaSourceRef): Promise<{
@@ -1056,6 +1099,29 @@ export class VideoStudioService {
     }
   }
 
+  // Contract placeholders (docs/design/Video-Studio-Pro-20261202.md); each workstream replaces its own.
+  projectRevision(id: string): string {
+    return this.deps.projects.revision(id);
+  }
+
+  /** Thumbnails across a source range of an asset, cached per frame (see VideoStudioMedia.assetFilmstrip). */
+  assetFilmstrip(input: VideoAssetFilmstripInput): Promise<VideoFilmstripFrame[]> {
+    return this.media.assetFilmstrip(input);
+  }
+
+  /** Peak levels of an asset's sound (see VideoStudioMedia.assetWaveform). */
+  assetWaveform(input: VideoAssetWaveformInput): Promise<VideoAssetWaveform> {
+    return this.media.assetWaveform(input);
+  }
+
+  pickMedia(): Promise<string[]> {
+    return this.media.pickMedia();
+  }
+
+  chooseExportPath(input: { projectId: string; format: VideoExportFormat }): Promise<string | null> {
+    return this.media.chooseExportPath(input);
+  }
+
   async engineState(): Promise<VideoEngineState> {
     let caps = this.cachedCapabilities;
     if (!caps) {
@@ -1064,15 +1130,17 @@ export class VideoStudioService {
         this.cachedCapabilities = caps;
       } catch {
         caps = {
-          supportedExportFormats: ['wav', 'gif', 'png'],
+          supportedExportFormats: [],
           codecs: { h264: false, vp9: false, av1: false, hevc: false, aac: false, opus: false },
         };
       }
     }
+    // Subtitles are written without the engine.
+    const supported = new Set<VideoExportFormat>([...caps.supportedExportFormats, 'srt', 'vtt']);
     return {
       ready: this.deps.engine.isReady(),
       runtimeOrigin: `${VIDEO_ENGINE_SCHEME}://engine`,
-      supportedExportFormats: caps.supportedExportFormats,
+      supportedExportFormats: VIDEO_EXPORT_FORMATS.filter((format) => supported.has(format)),
       codecs: caps.codecs,
       activeExports: [...this.jobs.values()]
         .filter((e) => e.job.status === 'queued' || e.job.status === 'running')

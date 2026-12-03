@@ -45,13 +45,27 @@ const PLAYER_HTML = `<!doctype html>
 </html>
 `;
 
-const CORS_HEADERS: Record<string, string> = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'GET, HEAD, OPTIONS',
-  'access-control-allow-headers': 'Range, Content-Type',
-  'access-control-expose-headers': 'Accept-Ranges, Content-Range, Content-Length, Content-Type',
-  'cross-origin-resource-policy': 'cross-origin',
-};
+/** The player iframe, which reads project files and media in the app's own session. */
+export const VIDEO_PLAYER_ORIGIN = `${VIDEO_ENGINE_SCHEME}://player`;
+/** The hidden engine page, which reads them in its own session. */
+export const VIDEO_ENGINE_ORIGIN = `${VIDEO_ENGINE_SCHEME}://engine`;
+
+/**
+ * Cross-origin read access for project JSON and media, granted to the one page of this session that reads them (the
+ * player or the engine; the runtime scripts they load are same-origin). The app's own `<video>`/`<img>` elements
+ * embed media without CORS, which the resource policy allows. Electron does not forward a request's Origin to
+ * protocol handlers, so the allowed origin is fixed per session rather than echoed.
+ */
+function corsHeaders(origin: string): Record<string, string> {
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+    'access-control-allow-headers': 'Range',
+    'access-control-expose-headers': 'Accept-Ranges, Content-Range, Content-Length, Content-Type',
+    'cross-origin-resource-policy': 'cross-origin',
+    vary: 'Origin',
+  };
+}
 
 const RUNTIME_MIME: Record<string, string> = {
   '.js': 'application/javascript; charset=utf-8',
@@ -121,20 +135,25 @@ function parseByteRange(header: string, size: number): { start: number; end: num
   return { start, end };
 }
 
-function serveFileRangeRequest(filePath: string, mimeType: string, request: Request): Response {
+function serveFileRangeRequest(
+  filePath: string,
+  mimeType: string,
+  request: Request,
+  cors: Record<string, string>,
+): Response {
   const method = request.method.toUpperCase();
   if (method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: CORS_HEADERS });
+    return new Response(null, { status: 204, headers: cors });
   }
   if (method !== 'GET' && method !== 'HEAD') {
-    return new Response('Method Not Allowed', { status: 405, headers: CORS_HEADERS });
+    return new Response('Method Not Allowed', { status: 405, headers: cors });
   }
   if (!existsSync(filePath)) {
-    return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
+    return new Response('Not Found', { status: 404, headers: cors });
   }
   const size = statSync(filePath).size;
   const baseHeaders: Record<string, string> = {
-    ...CORS_HEADERS,
+    ...cors,
     'content-type': mimeType,
     'accept-ranges': 'bytes',
     'cache-control': 'no-store',
@@ -168,17 +187,22 @@ function serveFileRangeRequest(filePath: string, mimeType: string, request: Requ
   return new Response(stream, { status: 200, headers });
 }
 
-function serveBufferRangeRequest(bytes: Buffer, mimeType: string, request: Request): Response {
+function serveBufferRangeRequest(
+  bytes: Buffer,
+  mimeType: string,
+  request: Request,
+  cors: Record<string, string>,
+): Response {
   const method = request.method.toUpperCase();
   if (method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: CORS_HEADERS });
+    return new Response(null, { status: 204, headers: cors });
   }
   if (method !== 'GET' && method !== 'HEAD') {
-    return new Response('Method Not Allowed', { status: 405, headers: CORS_HEADERS });
+    return new Response('Method Not Allowed', { status: 405, headers: cors });
   }
   const size = bytes.byteLength;
   const baseHeaders: Record<string, string> = {
-    ...CORS_HEADERS,
+    ...cors,
     'content-type': mimeType,
     'accept-ranges': 'bytes',
     'cache-control': 'no-store',
@@ -212,18 +236,24 @@ export interface VideoProtocolDeps {
   mediaTokens: VideoMediaTokenRegistry;
 }
 
-export function createVideoEngineProtocolHandler(deps: VideoProtocolDeps): (request: Request) => Response {
+export interface VideoProtocolOptions {
+  /** The page that reads project files and media in this session; the player by default. */
+  readerOrigin?: string;
+}
+
+export function createVideoEngineProtocolHandler(
+  deps: VideoProtocolDeps,
+  options: VideoProtocolOptions = {},
+): (request: Request) => Response {
+  const cors = corsHeaders(options.readerOrigin ?? VIDEO_PLAYER_ORIGIN);
   return (request: Request): Response => {
     const method = request.method.toUpperCase();
-    if (method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
-    }
 
     let url: URL;
     try {
       url = new URL(request.url);
     } catch {
-      return new Response('Bad Request', { status: 400, headers: CORS_HEADERS });
+      return new Response('Bad Request', { status: 400 });
     }
 
     const host = url.hostname.toLowerCase();
@@ -234,7 +264,7 @@ export function createVideoEngineProtocolHandler(deps: VideoProtocolDeps): (requ
       try {
         fileName = decodeURIComponent(rawName);
       } catch {
-        return new Response('Forbidden', { status: 403, headers: CORS_HEADERS });
+        return new Response('Forbidden', { status: 403 });
       }
       if (
         !fileName ||
@@ -243,19 +273,18 @@ export function createVideoEngineProtocolHandler(deps: VideoProtocolDeps): (requ
         fileName.includes('..') ||
         !/^[A-Za-z0-9._-]+$/.test(fileName)
       ) {
-        return new Response('Forbidden', { status: 403, headers: CORS_HEADERS });
+        return new Response('Forbidden', { status: 403 });
       }
       const ext = extname(fileName).toLowerCase();
       const mime = RUNTIME_MIME[ext];
-      if (!mime) return new Response('Forbidden', { status: 403, headers: CORS_HEADERS });
+      if (!mime) return new Response('Forbidden', { status: 403 });
       const filePath = join(deps.runtimeDir, fileName);
-      if (!existsSync(filePath)) return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
+      if (!existsSync(filePath)) return new Response('Not Found', { status: 404 });
       const body = method === 'HEAD' ? null : readFileSync(filePath);
       const size = statSync(filePath).size;
       return new Response(body, {
         status: 200,
         headers: {
-          ...CORS_HEADERS,
           'content-type': mime,
           'content-length': String(size),
           'cache-control': 'no-store',
@@ -269,7 +298,6 @@ export function createVideoEngineProtocolHandler(deps: VideoProtocolDeps): (requ
         return new Response(method === 'HEAD' ? null : ENGINE_HTML, {
           status: 200,
           headers: {
-            ...CORS_HEADERS,
             'content-type': 'text/html; charset=utf-8',
             'content-security-policy': ENGINE_CSP,
             'cache-control': 'no-store',
@@ -279,7 +307,7 @@ export function createVideoEngineProtocolHandler(deps: VideoProtocolDeps): (requ
       if (pathname.startsWith(`${VIDEO_RUNTIME_DIR}/`)) {
         return serveRuntimeFile(pathname.slice(VIDEO_RUNTIME_DIR.length + 1));
       }
-      return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
+      return new Response('Not Found', { status: 404 });
     }
 
     // 2. Preview player iframe page + same-origin /video-runtime/* for Workers/Worklets
@@ -288,7 +316,6 @@ export function createVideoEngineProtocolHandler(deps: VideoProtocolDeps): (requ
         return new Response(method === 'HEAD' ? null : PLAYER_HTML, {
           status: 200,
           headers: {
-            ...CORS_HEADERS,
             'content-type': 'text/html; charset=utf-8',
             'content-security-policy': PLAYER_CSP,
             'cache-control': 'no-store',
@@ -298,12 +325,17 @@ export function createVideoEngineProtocolHandler(deps: VideoProtocolDeps): (requ
       if (pathname.startsWith(`${VIDEO_RUNTIME_DIR}/`)) {
         return serveRuntimeFile(pathname.slice(VIDEO_RUNTIME_DIR.length + 1));
       }
-      return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
+      return new Response('Not Found', { status: 404 });
     }
 
     // 3. Direct aelion-video://video-runtime/<file> access
     if (host === VIDEO_RUNTIME_DIR) {
       return serveRuntimeFile(pathname);
+    }
+
+    // Project files and media below answer preflights from their reader.
+    if (method === 'OPTIONS' && (host === 'project' || host === 'asset' || host === 'media')) {
+      return new Response(null, { status: 204, headers: cors });
     }
 
     // 4. Project JSON + asset URL map
@@ -317,16 +349,16 @@ export function createVideoEngineProtocolHandler(deps: VideoProtocolDeps): (requ
           return new Response(method === 'HEAD' ? null : json, {
             status: 200,
             headers: {
-              ...CORS_HEADERS,
+              ...cors,
               'content-type': 'application/json; charset=utf-8',
               'cache-control': 'no-store',
             },
           });
         } catch {
-          return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
+          return new Response('Not Found', { status: 404, headers: cors });
         }
       }
-      return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
+      return new Response('Not Found', { status: 404, headers: cors });
     }
 
     // 5. Project asset byte-range streaming
@@ -337,30 +369,34 @@ export function createVideoEngineProtocolHandler(deps: VideoProtocolDeps): (requ
           const projectId = decodeURIComponent(parts[0]!);
           const assetId = decodeURIComponent(parts[1]!);
           const resolved = deps.projects.resolveAssetPath(projectId, assetId);
-          return serveFileRangeRequest(resolved.path, resolved.mimeType, request);
+          return serveFileRangeRequest(resolved.path, resolved.mimeType, request, cors);
         } catch {
-          return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
+          return new Response('Not Found', { status: 404, headers: cors });
         }
       }
-      return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
+      return new Response('Not Found', { status: 404, headers: cors });
     }
 
     // 6. Ad-hoc media token byte-range streaming (for mediaAnalyze / mediaPoster)
     if (host === 'media') {
       const token = pathname.split('/')[0] || '';
       const entry = deps.mediaTokens.get(token);
-      if (!entry) return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
-      if (entry.path) return serveFileRangeRequest(entry.path, entry.mimeType, request);
-      if (entry.bytes) return serveBufferRangeRequest(entry.bytes, entry.mimeType, request);
-      return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
+      if (!entry) return new Response('Not Found', { status: 404, headers: cors });
+      if (entry.path) return serveFileRangeRequest(entry.path, entry.mimeType, request, cors);
+      if (entry.bytes) return serveBufferRangeRequest(entry.bytes, entry.mimeType, request, cors);
+      return new Response('Not Found', { status: 404, headers: cors });
     }
 
-    return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
+    return new Response('Not Found', { status: 404 });
   };
 }
 
-export function registerVideoEngineProtocol(protocol: Protocol, deps: VideoProtocolDeps): () => void {
-  const handler = createVideoEngineProtocolHandler(deps);
+export function registerVideoEngineProtocol(
+  protocol: Protocol,
+  deps: VideoProtocolDeps,
+  options: VideoProtocolOptions = {},
+): () => void {
+  const handler = createVideoEngineProtocolHandler(deps, options);
   protocol.handle(VIDEO_ENGINE_SCHEME, handler);
   return () => {
     try {

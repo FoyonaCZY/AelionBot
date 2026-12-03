@@ -12,7 +12,10 @@ import { Store } from '../electron/core/storage/store';
 import { Harness } from '../electron/core/agent/harness';
 import { CORE_ACTIVE_TOOLS, selectModelTools, VIDEO_STUDIO_TOOLS } from '../electron/core/agent/tool-loading';
 import { TOOLS } from '../electron/core/agent/tools';
+import { VIDEO_STUDIO_TOOLS as VIDEO_STUDIO_DEFINITIONS } from '../electron/core/agent/tools/definitions/video-studio';
 import { VIDEO_STUDIO_HANDLERS } from '../electron/core/agent/tools/handlers/video-studio';
+import { wavFile } from '../electron/core/speech/speech-audio';
+import { VIDEO_EFFECTS, VIDEO_TRANSITIONS } from '../shared/video/video-effects-catalog';
 import type { ToolContext } from '../electron/core/agent/tools/context';
 import type { Interactions } from '../electron/core/agent/interactions';
 import { AgentPreviews } from '../electron/core/preview/agent-previews';
@@ -847,7 +850,14 @@ test('a video clip passes its volume, fades and speed to its sound, and one with
   assert.equal(slowPicture.durationUs, picture.durationUs * 2);
   assert.deepEqual([slowSound.rate, slowSound.durationUs], [0.5, slowPicture.durationUs], 'the sound keeps pace');
 
-  await studio.editProject({ projectId: project.id, operations: [{ op: 'delete_clip', clipId: sound.id }] });
+  // The sound is linked to its picture: deleting it alone takes unlinking it first.
+  await studio.editProject({
+    projectId: project.id,
+    operations: [
+      { op: 'unlink_clip', clipId: sound.id },
+      { op: 'delete_clip', clipId: sound.id },
+    ],
+  });
   await assert.rejects(
     studio.editProject({
       projectId: project.id,
@@ -1020,4 +1030,157 @@ test('removing silence the first time analyses the clip without tripping its own
   });
   assert.equal(onTrack(cut.project, 'video-main').length, 2);
   assertInSync(cut.project, 'silence removed from picture and sound');
+});
+
+test('auto_captions recognizes the part of the sound a clip plays and adds it as captions', async (t) => {
+  const dir = tempDir(t, 'aelion-vid-captions-');
+  const workspace = join(dir, 'workspace');
+  mkdirSync(workspace, { recursive: true });
+  // Five seconds of a tone, as 16 kHz mono WAV.
+  const samples = new Int16Array(16_000 * 5).map((_, index) => Math.round(8000 * Math.sin(index / 5)));
+  const voice = join(workspace, 'voice.wav');
+  writeFileSync(voice, wavFile(samples, 16_000));
+  const heard: number[] = [];
+  const speech = {
+    transcribeTimeline: async (bytes: Buffer) => {
+      heard.push((bytes.length - 44) / 2 / 16_000);
+      return { segments: [{ startMs: 100, endMs: 1_900, text: '你好，世界。今天天气很好' }] };
+    },
+  };
+  const engine = makeFakeEngine({ probe: { hasVideo: false, width: undefined, height: undefined } });
+  const studio = new VideoStudioService({
+    dataDir: dir,
+    projects: new VideoProjects({ workspaceRoot: () => workspace }),
+    engine,
+    mediaTokens: new VideoMediaTokenRegistry(),
+    imageDir: join(dir, 'screenshots'),
+    speech,
+  });
+  const project = studio.createProject({ title: 'Captions' });
+  const { asset } = await studio.importAsset({ projectId: project.id, source: { kind: 'host', path: voice } });
+  await studio.editProject({
+    projectId: project.id,
+    operations: [
+      {
+        op: 'add_clip',
+        clipId: 'vo',
+        trackId: 'audio-voice',
+        assetId: asset.id,
+        kind: 'audio',
+        startUs: 2_000_000,
+        sourceStartUs: 1_000_000,
+        durationUs: 2_000_000,
+      },
+    ],
+  });
+  const result = await studio.editProject({
+    projectId: project.id,
+    operations: [{ op: 'auto_captions', clipId: 'vo', style: { fontSizePx: 30 } }],
+  });
+  assert.deepEqual(heard, [2], 'only the two seconds the clip plays are recognized');
+  const captions = onTrack(result.project, 'captions');
+  assert.deepEqual(
+    captions.map((clip) => [clip.text, clip.startUs]),
+    [
+      ['你好，世界', 2_100_000],
+      ['今天天气很好', captions[1]!.startUs],
+    ],
+  );
+  assert.equal(captions[1]!.startUs + captions[1]!.durationUs, 3_900_000);
+  assert.equal(captions[0]!.textStyle?.fontSizePx, 30);
+
+  const withoutSpeech = new VideoStudioService({
+    dataDir: dir,
+    projects: new VideoProjects({ workspaceRoot: () => workspace }),
+    engine,
+    mediaTokens: new VideoMediaTokenRegistry(),
+    imageDir: join(dir, 'screenshots'),
+  });
+  await assert.rejects(
+    withoutSpeech.editProject({ projectId: project.id, operations: [{ op: 'auto_captions', clipId: 'vo' }] }),
+    (err: unknown) => err instanceof AppError && err.code === 'video.speech_unavailable',
+  );
+});
+
+test('video_edit offers every operation and catalog preset, and answers with only what changed', async (t) => {
+  const edit = VIDEO_STUDIO_DEFINITIONS.find((tool) => tool.function.name === 'video_edit')!;
+  const item = (
+    edit.function.parameters as { properties: { operations: { items: { properties: Record<string, any> } } } }
+  ).properties.operations.items.properties;
+  for (const op of [
+    'set_speed',
+    'freeze_frame',
+    'roll_edit',
+    'delete_range',
+    'auto_captions',
+    'set_animation',
+    'add_marker',
+  ]) {
+    assert.ok(item.op.enum.includes(op), op);
+  }
+  const presets: string[] = item.preset.anyOf[0].enum;
+  for (const id of [...VIDEO_TRANSITIONS, ...VIDEO_EFFECTS].map((entry) => entry.id))
+    assert.ok(presets.includes(id), id);
+  assert.ok(
+    item.style.properties.fontSizePx && item.clipStyle.properties.positionPx,
+    'text style and clip style differ',
+  );
+
+  const { studio, file } = studioIn(tempDir(t, 'aelion-vid-tool-summary-'));
+  const store = new Store(tempDir(t, 'aelion-vid-tool-store-'));
+  t.after(() => store.close());
+  const bot = store.createBot('Editor', 'owner');
+  const created = await studio.createProjectFromMedia({ source: { kind: 'host', path: file('a.mp4') }, botId: bot.id });
+  const { project } = await studio.importAsset({
+    projectId: created.id,
+    source: { kind: 'host', path: file('b.mp4') },
+  });
+  const ctx = (args: Record<string, unknown>) =>
+    ({
+      bot,
+      args,
+      runId: 'run-summary',
+      workspace: '',
+      signal: new AbortController().signal,
+      deps: { store, videoStudio: studio, changed: () => {} },
+    }) as unknown as ToolContext;
+
+  const listed = (await VIDEO_STUDIO_HANDLERS.video_project_inspect!(ctx({}))) as {
+    projects: Array<{ projectId: string }>;
+  };
+  assert.deepEqual(
+    listed.projects.map((entry) => entry.projectId),
+    [project.id],
+    'without projectId it lists projects',
+  );
+
+  const picture = onTrack(project, 'video-main')[0]!;
+  const result = (await VIDEO_STUDIO_HANDLERS.video_edit!(
+    ctx({
+      projectId: project.id,
+      expectedRevision: project.revision,
+      operations: [
+        { op: 'set_clip_style', clipId: picture.id, clipStyle: { scale: { x: 1.2, y: 1.2 } }, gainDb: -3 },
+        { op: 'set_animation', clipId: picture.id, in: { preset: 'fade' } },
+        { op: 'add_marker', markerId: 'm1', timeUs: 1_000_000, label: 'hook' },
+      ],
+    }),
+  )) as Record<string, any>;
+  assert.equal(result.tracks, undefined, 'no full project in an edit result');
+  assert.deepEqual(
+    result.changedClips.map((clip: { id: string }) => clip.id).sort(),
+    [picture.id, picture.linkedClipIds![0]].sort(),
+  );
+  const changedPicture = result.changedClips.find((clip: { id: string }) => clip.id === picture.id);
+  assert.deepEqual(changedPicture.clipStyle, { scale: { x: 1.2, y: 1.2 } });
+  assert.deepEqual(changedPicture.animation, { in: { preset: 'fade', durationUs: 500_000 } });
+  assert.equal(result.changedClips.find((clip: { id: string }) => clip.id !== picture.id).gainDb, -3);
+  assert.deepEqual(result.markers, [{ id: 'm1', timeUs: 1_000_000, durationUs: 0, label: 'hook' }]);
+
+  const full = (await VIDEO_STUDIO_HANDLERS.video_project_inspect!(ctx({ projectId: project.id }))) as Record<
+    string,
+    any
+  >;
+  assert.equal(full.markers.length, 1);
+  assert.ok(full.tracks.find((track: { id: string }) => track.id === 'video-main').clips[0].linkedClipIds);
 });

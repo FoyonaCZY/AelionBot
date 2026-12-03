@@ -2,7 +2,6 @@
 // Executes AelionSDK media analysis, WebGL2 frame rendering, contact-sheet composition, and WebCodecs streaming export.
 import { buildWaveformPeaks, detectBeats, detectSilence, StreamingLoudnessAnalyzer } from '@aelionsdk/audio';
 import { probeCapabilities } from '@aelionsdk/capability';
-import type { JsonObject } from '@aelionsdk/core';
 import type { AelionProject } from '@aelionsdk/project-schema';
 import {
   Aelion,
@@ -67,22 +66,69 @@ export interface EngineRenderFramesResult {
   contactSheetHeight?: number;
 }
 
+/** One encoder to try for an mp4/webm export, with its bitrates in bits per second. */
+interface EngineExportCandidate {
+  profile: 'mp4-h264-aac' | 'mp4-hevc-aac' | 'mp4-av1-aac' | 'webm-vp9-opus';
+  codec: 'h264' | 'hevc' | 'av1' | 'vp9';
+  format: 'mp4' | 'webm';
+  videoBitrate: number;
+  audioBitrate: number;
+}
+
+/**
+ * An export of a project the host has already sized for the output (planVideoExport and scaleProjectForExport in
+ * electron/core/video/video-studio-media.ts): the engine renders the sequence as it is.
+ */
 export interface EngineExportPayload {
   jobId: string;
   projectJson: AelionProject;
   assets: Record<string, EngineAssetRef>;
   format: VideoExportFormat;
   quality: VideoExportQuality;
+  /** mp4/webm: encoders in order of preference; the first that passes preflight is used. */
+  candidates?: EngineExportCandidate[];
+  /** png/jpeg/webp: the frame to export. */
   timeUs?: number;
-  fps?: number;
-  width?: number;
-  height?: number;
+  /** jpeg/webp: encoder quality 0..1. */
+  stillQuality?: number;
+  /** Video, sound and GIF: only this part of the timeline. */
+  range?: { startUs: number; endUs: number };
 }
 
 export interface EngineExportResult {
   negotiatedFormat: VideoExportFormat;
   negotiatedCodec: string;
   bytesWritten: number;
+}
+
+export interface EngineAssetFilmstripPayload {
+  url: string;
+  mimeType?: string;
+  /** Changes when the file does; decoders opened for an older file are not reused. */
+  stamp: string;
+  image?: boolean;
+  /** Source times to show, ascending. */
+  timesUs: number[];
+  height: number;
+}
+
+export interface EngineAssetFilmstripResult {
+  /** JPEG data URLs, one per requested time (in order). */
+  frames: VideoFilmstripFrame[];
+}
+
+export interface EngineAssetWaveformPayload {
+  url: string;
+  mimeType?: string;
+  stamp: string;
+  pointsPerSecond: number;
+  maxPoints: number;
+}
+
+export interface EngineAssetWaveformResult {
+  durationUs: number;
+  pointsPerSecond: number;
+  peaks: number[];
 }
 
 export interface EngineCapabilitiesResult {
@@ -233,6 +279,26 @@ function registerProjectAssets(provider: ProductionMediaProvider, assets: Record
   }
 }
 
+/** Whether any of these codec strings encodes 1080p30 here. */
+async function encodes(codecs: string[]): Promise<boolean> {
+  if (typeof VideoEncoder !== 'function') return false;
+  for (const codec of codecs) {
+    try {
+      const { supported } = await VideoEncoder.isConfigSupported({
+        codec,
+        width: 1920,
+        height: 1080,
+        framerate: 30,
+        bitrate: 6_000_000,
+      });
+      if (supported) return true;
+    } catch {
+      // Not this one.
+    }
+  }
+  return false;
+}
+
 async function handleCapabilities(): Promise<EngineCapabilitiesResult> {
   const report = await probeCapabilities();
   const videoEnc = new Set(
@@ -244,14 +310,15 @@ async function handleCapabilities(): Promise<EngineCapabilitiesResult> {
   const hasAny = (set: Set<string>, prefixes: string[]) =>
     [...set].some((codec) => prefixes.some((p) => codec.startsWith(p)));
 
-  const h264 = hasAny(videoEnc, ['avc1', 'h264']);
+  // The generic probe asks for H.264 at level 3.0, which cannot hold 1080p; ask for a level that can.
+  const h264 = hasAny(videoEnc, ['avc1', 'h264']) || (await encodes(['avc1.640028', 'avc1.4d0028', 'avc1.420028']));
   const vp9 = hasAny(videoEnc, ['vp09', 'vp9']);
   const av1 = hasAny(videoEnc, ['av01', 'av1']);
   const hevc = hasAny(videoEnc, ['hvc1', 'hev1', 'hevc']);
   const aac = hasAny(audioEnc, ['mp4a', 'aac']);
   const opus = hasAny(audioEnc, ['opus']);
 
-  const supportedExportFormats: VideoExportFormat[] = ['wav', 'gif', 'png'];
+  const supportedExportFormats: VideoExportFormat[] = ['wav', 'gif', 'png', 'jpeg', 'webp'];
   if (h264 || vp9) supportedExportFormats.unshift('mp4');
   if (vp9) supportedExportFormats.splice(supportedExportFormats.includes('mp4') ? 1 : 0, 0, 'webm');
 
@@ -583,101 +650,8 @@ async function handleRenderFrames(payload: EngineRenderFramesPayload): Promise<E
   }
 }
 
-function scaleProjectForExport(
-  projectJson: AelionProject,
-  targetWidth: number,
-  targetHeight: number,
-  targetFps?: number,
-): AelionProject {
-  const cloned = structuredClone(projectJson);
-  const seq = cloned.sequences[cloned.settings.defaultSequenceId];
-  if (!seq) return cloned;
-  const origW = seq.format.width;
-  const origH = seq.format.height;
-  const evenW = Math.max(2, Math.round(targetWidth / 2) * 2);
-  const evenH = Math.max(2, Math.round(targetHeight / 2) * 2);
-
-  if (targetFps && targetFps > 0) {
-    seq.format.frameRate = { numerator: Math.round(targetFps), denominator: 1 };
-  }
-
-  if (evenW === origW && evenH === origH) return cloned;
-
-  const sx = evenW / origW;
-  const sy = evenH / origH;
-  const sFont = Math.min(sx, sy);
-  seq.format.width = evenW;
-  seq.format.height = evenH;
-
-  const scalePoint = (pt: unknown) => {
-    if (pt && typeof pt === 'object' && !Array.isArray(pt)) {
-      const o = pt as Record<string, unknown>;
-      if (typeof o.x === 'number' && typeof o.y === 'number') {
-        o.x = o.x * sx;
-        o.y = o.y * sy;
-      }
-    }
-  };
-  const scaleBox = (box: unknown) => {
-    if (box && typeof box === 'object' && !Array.isArray(box)) {
-      const o = box as Record<string, unknown>;
-      if (typeof o.x === 'number') o.x *= sx;
-      if (typeof o.y === 'number') o.y *= sy;
-      if (typeof o.width === 'number') o.width = Math.max(1, o.width * sx);
-      if (typeof o.height === 'number') o.height = Math.max(1, o.height * sy);
-    }
-  };
-  const scaleTextStyle = (style: unknown) => {
-    if (style && typeof style === 'object' && !Array.isArray(style)) {
-      const o = style as Record<string, unknown>;
-      if (typeof o.fontSizePx === 'number') o.fontSizePx = Math.max(6, o.fontSizePx * sFont);
-      if (typeof o.strokeWidthPx === 'number') o.strokeWidthPx *= sFont;
-      if (typeof o.lineHeightPx === 'number') o.lineHeightPx *= sFont;
-      if (typeof o.letterSpacingPx === 'number') o.letterSpacingPx *= sFont;
-    }
-  };
-
-  for (const item of Object.values(cloned.items)) {
-    const rec = item as JsonObject;
-    scaleBox(rec.box);
-    scaleTextStyle(rec.style);
-    if (Array.isArray(rec.paragraphs)) {
-      for (const p of rec.paragraphs) {
-        if (p && typeof p === 'object' && !Array.isArray(p) && Array.isArray((p as JsonObject).runs)) {
-          for (const run of (p as JsonObject).runs as JsonObject[]) {
-            scaleTextStyle(run.style);
-          }
-        }
-      }
-    }
-    const visual = rec.visual as JsonObject | undefined;
-    const transform = visual?.transform as JsonObject | undefined;
-    if (transform?.positionPx) {
-      const pos = transform.positionPx as JsonObject;
-      if (pos.animation && typeof pos.animation === 'object' && !Array.isArray(pos.animation)) {
-        const kfs = (pos.animation as JsonObject).keyframes;
-        if (Array.isArray(kfs)) {
-          for (const kf of kfs) {
-            if (kf && typeof kf === 'object') scalePoint((kf as JsonObject).value);
-          }
-        }
-      } else {
-        scalePoint(pos);
-      }
-    }
-  }
-  return cloned;
-}
-
-function qualityBitrates(quality: VideoExportQuality): { videoBitrate: number; audioBitrate: number } {
-  switch (quality) {
-    case 'draft':
-      return { videoBitrate: 2_500_000, audioBitrate: 128_000 };
-    case 'high':
-      return { videoBitrate: 12_000_000, audioBitrate: 256_000 };
-    default:
-      return { videoBitrate: 6_000_000, audioBitrate: 192_000 };
-  }
+function stillProfile(format: VideoExportFormat): 'still-png' | 'still-jpeg' | 'still-webp' {
+  return format === 'jpeg' ? 'still-jpeg' : format === 'webp' ? 'still-webp' : 'still-png';
 }
 
 async function handleExportProject(
@@ -686,26 +660,6 @@ async function handleExportProject(
 ): Promise<EngineExportResult> {
   const controller = new AbortController();
   activeExportAborts.set(payload.jobId, controller);
-
-  const seq = payload.projectJson.sequences[payload.projectJson.settings.defaultSequenceId]!;
-  let targetW = payload.width ?? seq.format.width;
-  let targetH = payload.height ?? seq.format.height;
-  let targetFps = payload.fps;
-
-  if (payload.format === 'gif') {
-    const maxGifW = Math.min(480, targetW);
-    const scale = maxGifW / targetW;
-    targetW = maxGifW;
-    targetH = Math.max(2, Math.round(targetH * scale));
-    const currentFps = seq.format.frameRate.numerator / seq.format.frameRate.denominator;
-    targetFps = Math.min(payload.fps ?? 12, Math.min(12, Math.max(1, Math.round(currentFps))));
-  } else if (payload.quality === 'draft' && !payload.width && !payload.height && targetH > 720) {
-    const scale = 720 / targetH;
-    targetH = 720;
-    targetW = Math.max(2, Math.round(targetW * scale));
-  }
-
-  const effectiveProject = scaleProjectForExport(payload.projectJson, targetW, targetH, targetFps);
   const provider = new ProductionMediaProvider({ maxConcurrentOperations: 2 });
   registerProjectAssets(provider, payload.assets);
 
@@ -719,7 +673,7 @@ async function handleExportProject(
 
   try {
     bridge.sendProgress({ jobId: payload.jobId, progress: 0.02, stage: 'preparing' });
-    await session.loadProject(effectiveProject);
+    await session.loadProject(payload.projectJson);
 
     let bytesWritten = 0;
     const createChunkSink = () =>
@@ -736,67 +690,55 @@ async function handleExportProject(
           });
         },
       });
-
     const noopSink = () => new WritableStream<StreamTargetChunk>({});
-    const bitrates = qualityBitrates(payload.quality);
+    const progress = (stage: string) => (p: number) =>
+      bridge.sendProgress({ jobId: payload.jobId, progress: p, stage });
+    const range = payload.range ? { range: payload.range } : {};
 
     let negotiatedFormat: VideoExportFormat = payload.format;
     let negotiatedCodec = '';
     let exportOpts: AelionProfileExportOptions;
 
-    if (payload.format === 'mp4') {
-      const mp4Preflight = await session.export.preflightProfile({
-        profile: 'mp4-h264-aac',
-        sink: noopSink(),
-        videoBitrate: bitrates.videoBitrate,
-        audioBitrate: bitrates.audioBitrate,
-        execution: 'worker',
-      });
-      if (mp4Preflight.ok) {
-        negotiatedCodec = 'h264/aac';
-        exportOpts = {
-          profile: 'mp4-h264-aac',
-          sink: createChunkSink(),
-          videoBitrate: bitrates.videoBitrate,
-          audioBitrate: bitrates.audioBitrate,
-          execution: 'worker',
-          signal: controller.signal,
-          onProgress: (p) => bridge.sendProgress({ jobId: payload.jobId, progress: p, stage: 'encoding' }),
-        };
-      } else {
-        const webmPreflight = await session.export.preflightProfile({
-          profile: 'webm-vp9-opus',
+    if (payload.format === 'mp4' || payload.format === 'webm') {
+      const candidates = payload.candidates?.length
+        ? payload.candidates
+        : [
+            payload.format === 'webm'
+              ? ({ profile: 'webm-vp9-opus', codec: 'vp9', format: 'webm' } as const)
+              : ({ profile: 'mp4-h264-aac', codec: 'h264', format: 'mp4' } as const),
+          ].map((candidate) => ({ ...candidate, videoBitrate: 6_000_000, audioBitrate: 192_000 }));
+      const rejected: string[] = [];
+      let chosen: EngineExportCandidate | undefined;
+      for (const candidate of candidates) {
+        const preflight = await session.export.preflightProfile({
+          profile: candidate.profile,
           sink: noopSink(),
-          videoBitrate: bitrates.videoBitrate,
-          audioBitrate: bitrates.audioBitrate,
+          videoBitrate: candidate.videoBitrate,
+          audioBitrate: candidate.audioBitrate,
           execution: 'worker',
         });
-        if (!webmPreflight.ok) {
-          const reason = mp4Preflight.issues.map((i) => i.message).join('; ') || 'No supported video encoder';
-          throw new Error(`Export preflight failed: ${reason}`);
+        if (preflight.ok) {
+          chosen = candidate;
+          break;
         }
-        negotiatedFormat = 'webm';
-        negotiatedCodec = 'vp9/opus (fallback from mp4)';
-        exportOpts = {
-          profile: 'webm-vp9-opus',
-          sink: createChunkSink(),
-          videoBitrate: bitrates.videoBitrate,
-          audioBitrate: bitrates.audioBitrate,
-          execution: 'worker',
-          signal: controller.signal,
-          onProgress: (p) => bridge.sendProgress({ jobId: payload.jobId, progress: p, stage: 'encoding' }),
-        };
+        rejected.push(
+          `${candidate.codec}: ${preflight.issues.map((issue) => issue.message).join('; ') || 'unsupported'}`,
+        );
       }
-    } else if (payload.format === 'webm') {
-      negotiatedCodec = 'vp9/opus';
+      if (!chosen) throw new Error(`Export preflight failed: ${rejected.join(' | ') || 'No supported video encoder'}`);
+      const requested = candidates[0]!;
+      negotiatedFormat = chosen.format;
+      negotiatedCodec = `${chosen.codec}/${chosen.format === 'webm' ? 'opus' : 'aac'}`;
+      if (chosen !== requested) negotiatedCodec += ` (fallback from ${requested.codec})`;
       exportOpts = {
-        profile: 'webm-vp9-opus',
+        profile: chosen.profile,
         sink: createChunkSink(),
-        videoBitrate: bitrates.videoBitrate,
-        audioBitrate: bitrates.audioBitrate,
+        videoBitrate: chosen.videoBitrate,
+        audioBitrate: chosen.audioBitrate,
         execution: 'worker',
         signal: controller.signal,
-        onProgress: (p) => bridge.sendProgress({ jobId: payload.jobId, progress: p, stage: 'encoding' }),
+        onProgress: progress('encoding'),
+        ...range,
       };
     } else if (payload.format === 'wav') {
       negotiatedCodec = 'pcm-s16';
@@ -805,7 +747,8 @@ async function handleExportProject(
         sampleFormat: 's16',
         sink: createChunkSink(),
         signal: controller.signal,
-        onProgress: (p) => bridge.sendProgress({ jobId: payload.jobId, progress: p, stage: 'mixing' }),
+        onProgress: progress('mixing'),
+        ...range,
       };
     } else if (payload.format === 'gif') {
       negotiatedCodec = 'gif';
@@ -814,28 +757,208 @@ async function handleExportProject(
         loopCount: 0,
         sink: createChunkSink(),
         signal: controller.signal,
-        onProgress: (p) => bridge.sendProgress({ jobId: payload.jobId, progress: p, stage: 'encoding' }),
+        onProgress: progress('encoding'),
+        ...range,
       };
-    } else {
-      negotiatedCodec = 'png';
+    } else if (payload.format === 'png' || payload.format === 'jpeg' || payload.format === 'webp') {
+      negotiatedCodec = payload.format;
       exportOpts = {
-        profile: 'still-png',
+        profile: stillProfile(payload.format),
         timeUs: Math.max(0, Math.round(payload.timeUs ?? 0)),
+        ...(payload.format !== 'png' && payload.stillQuality !== undefined ? { quality: payload.stillQuality } : {}),
         sink: createChunkSink(),
         signal: controller.signal,
-        onProgress: (p) => bridge.sendProgress({ jobId: payload.jobId, progress: p, stage: 'rendering' }),
+        onProgress: progress('rendering'),
       };
+    } else {
+      throw new Error(`The video engine does not export ${payload.format}`);
     }
 
     bridge.sendProgress({ jobId: payload.jobId, progress: 0.05, stage: 'encoding' });
-    const job = session.export.startProfile(exportOpts);
-    await job;
+    await session.export.startProfile(exportOpts);
     bridge.sendProgress({ jobId: payload.jobId, progress: 1, stage: 'completed' });
     return { negotiatedFormat, negotiatedCodec, bytesWritten };
   } finally {
     activeExportAborts.delete(payload.jobId);
     await session.dispose();
     await provider.dispose();
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Asset filmstrips and waveforms. Each asset keeps one provider for a while, so its sample index is read once and
+// its decoder carries on from one request to the next; work on one asset runs in order.
+
+interface AssetDecoder {
+  provider: ProductionMediaProvider;
+  lastUsed: number;
+  chain: Promise<unknown>;
+}
+
+const ASSET_DECODER_LIMIT = 3;
+const ASSET_DECODER_IDLE_MS = 30_000;
+const assetDecoders = new Map<string, AssetDecoder>();
+let assetDecoderSweep: ReturnType<typeof setInterval> | undefined;
+
+function disposeAssetDecoder(key: string): void {
+  const entry = assetDecoders.get(key);
+  if (!entry) return;
+  assetDecoders.delete(key);
+  void entry.chain.catch(() => undefined).finally(() => entry.provider.dispose());
+}
+
+/** Runs `work` with the asset's provider, after the work already queued for that asset. */
+function withAssetDecoder<T>(
+  input: { url: string; mimeType?: string; stamp: string; image?: boolean },
+  work: (provider: ProductionMediaProvider) => Promise<T>,
+): Promise<T> {
+  const key = `${input.url}#${input.stamp}`;
+  let entry = assetDecoders.get(key);
+  if (!entry) {
+    const provider = new ProductionMediaProvider({ maxConcurrentOperations: 1, maxDecodeSessions: 1 });
+    provider.registerUrl('asset', input.url, {
+      kind: input.image || input.mimeType?.startsWith('image/') ? 'image' : 'media',
+      ...(input.mimeType ? { mimeType: input.mimeType } : {}),
+    });
+    entry = { provider, lastUsed: Date.now(), chain: Promise.resolve() };
+    assetDecoders.set(key, entry);
+    while (assetDecoders.size > ASSET_DECODER_LIMIT) {
+      const oldest = [...assetDecoders.entries()].sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0]!;
+      disposeAssetDecoder(oldest[0]);
+    }
+    assetDecoderSweep ??= setInterval(() => {
+      for (const [k, value] of assetDecoders)
+        if (Date.now() - value.lastUsed > ASSET_DECODER_IDLE_MS) disposeAssetDecoder(k);
+      if (!assetDecoders.size) {
+        clearInterval(assetDecoderSweep);
+        assetDecoderSweep = undefined;
+      }
+    }, 10_000);
+  }
+  const current = entry;
+  const run = current.chain
+    .catch(() => undefined)
+    .then(() => {
+      current.lastUsed = Date.now();
+      return work(current.provider);
+    })
+    .finally(() => {
+      current.lastUsed = Date.now();
+    });
+  current.chain = run;
+  return run;
+}
+
+async function frameToJpeg(frame: VideoFrame, height: number): Promise<VideoFilmstripFrame> {
+  const sourceW = frame.displayWidth || frame.codedWidth;
+  const sourceH = frame.displayHeight || frame.codedHeight;
+  const width = Math.max(2, Math.round((height * sourceW) / Math.max(1, sourceH)));
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable');
+  ctx.drawImage(frame, 0, 0, width, height);
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.82 });
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return { timeUs: 0, dataUrl: `data:image/jpeg;base64,${bytesToBase64(bytes)}`, width, height };
+}
+
+async function handleAssetFilmstrip(payload: EngineAssetFilmstripPayload): Promise<EngineAssetFilmstripResult> {
+  const height = Math.max(8, Math.min(720, Math.round(payload.height)));
+  return withAssetDecoder(payload, async (provider) => {
+    const frames: VideoFilmstripFrame[] = [];
+    let still: VideoFilmstripFrame | undefined;
+    for (const rawTimeUs of payload.timesUs) {
+      const timeUs = Math.max(0, Math.round(rawTimeUs));
+      if (payload.image && still) {
+        frames.push({ ...still, timeUs });
+        continue;
+      }
+      // Preview decode keeps the resident decoder: frames asked in order decode on from the last one.
+      const frame = await provider.frameAt('asset', 0, timeUs, undefined, {
+        purpose: 'preview',
+        maxDimension: height * 4,
+      });
+      try {
+        const jpeg = { ...(await frameToJpeg(frame, height)), timeUs };
+        if (payload.image) still = jpeg;
+        frames.push(jpeg);
+      } finally {
+        frame.close();
+      }
+    }
+    return { frames };
+  });
+}
+
+/** Folds interleaved PCM starting at `startFrame` into per-point peaks (max |sample| over all channels). */
+function accumulatePeaks(
+  peaks: Float32Array,
+  pcm: Float32Array,
+  channels: number,
+  startFrame: number,
+  framesPerPoint: number,
+): void {
+  const frames = Math.floor(pcm.length / channels);
+  let frame = 0;
+  while (frame < frames) {
+    const point = Math.floor((startFrame + frame) / framesPerPoint);
+    if (point >= peaks.length) return;
+    const pointEnd = Math.min(frames, Math.ceil((point + 1) * framesPerPoint) - startFrame);
+    let peak = peaks[point]!;
+    for (let at = frame * channels, end = Math.max(frame + 1, pointEnd) * channels; at < end; at += 1) {
+      const value = Math.abs(pcm[at] ?? 0);
+      if (value > peak) peak = value;
+    }
+    peaks[point] = Math.min(1, peak);
+    frame = Math.max(frame + 1, pointEnd);
+  }
+}
+
+const WAVEFORM_WINDOW_US = 10_000_000;
+
+async function handleAssetWaveform(payload: EngineAssetWaveformPayload): Promise<EngineAssetWaveformResult> {
+  const pointsFor = (durationUs: number) => {
+    const seconds = Math.max(1, durationUs) / 1_000_000;
+    const pointsPerSecond = Math.max(0.001, Math.min(payload.pointsPerSecond, payload.maxPoints / seconds));
+    const count = Math.max(1, Math.min(payload.maxPoints, Math.ceil(seconds * pointsPerSecond - 1e-9)));
+    return { pointsPerSecond, count };
+  };
+  try {
+    return await withAssetDecoder(payload, async (provider) => {
+      const probed = await provider.probe('asset', { purpose: 'export' });
+      const durationUs = probed.index.durationUs;
+      if (!probed.index.tracks.some((track) => track.kind === 'audio')) {
+        throw new Error('This media has no sound');
+      }
+      const first = await provider.pcmRange('asset', 0, 0, Math.min(durationUs, 100_000));
+      const { pointsPerSecond, count } = pointsFor(durationUs);
+      const peaks = new Float32Array(count);
+      const framesPerPoint = first.sampleRate / pointsPerSecond;
+      // Decoded a window at a time, so a long file never sits in memory whole.
+      for (let startUs = 0; startUs < durationUs; startUs += WAVEFORM_WINDOW_US) {
+        const lengthUs = Math.min(WAVEFORM_WINDOW_US, durationUs - startUs);
+        const block = await provider.pcmRange('asset', 0, startUs, lengthUs);
+        const startFrame = Math.round((startUs * block.sampleRate) / 1_000_000);
+        accumulatePeaks(peaks, block.interleaved, block.channelCount, startFrame, framesPerPoint);
+      }
+      return { durationUs, pointsPerSecond, peaks: Array.from(peaks, (peak) => Math.round(peak * 10_000) / 10_000) };
+    });
+  } catch (error) {
+    // Containers the demuxer cannot read (some MP3 and OGG files) go through the browser's own decoder, whole.
+    if (!(payload.mimeType?.startsWith('audio/') || /\.(wav|mp3|ogg|flac|m4a|aac|opus)(?:$|[?#])/i.test(payload.url))) {
+      throw error;
+    }
+    const resp = await fetch(payload.url);
+    if (!resp.ok) throw new Error(`Failed to fetch media for waveform: ${resp.status}`);
+    const decoded = await new OfflineAudioContext(1, 1, 48_000).decodeAudioData(await resp.arrayBuffer());
+    const durationUs = Math.max(1, Math.round((decoded.length / decoded.sampleRate) * 1_000_000));
+    const { pointsPerSecond, count } = pointsFor(durationUs);
+    const peaks = new Float32Array(count);
+    const framesPerPoint = decoded.sampleRate / pointsPerSecond;
+    for (let channel = 0; channel < decoded.numberOfChannels; channel += 1) {
+      accumulatePeaks(peaks, decoded.getChannelData(channel), 1, 0, framesPerPoint);
+    }
+    return { durationUs, pointsPerSecond, peaks: Array.from(peaks, (peak) => Math.round(peak * 10_000) / 10_000) };
   }
 }
 
@@ -864,6 +987,12 @@ function bootstrap(): void {
             break;
           case 'exportProject':
             result = await handleExportProject(req.payload as EngineExportPayload, bridge);
+            break;
+          case 'assetFilmstrip':
+            result = await handleAssetFilmstrip(req.payload as EngineAssetFilmstripPayload);
+            break;
+          case 'assetWaveform':
+            result = await handleAssetWaveform(req.payload as EngineAssetWaveformPayload);
             break;
           default:
             throw new Error(`Unknown video engine action: ${String(req.action)}`);

@@ -525,7 +525,7 @@ test('aelion-video:// protocol handler and MediaStreamRegistry serve strict CSP,
   assert.equal(headRes.status, 200);
   assert.equal(headRes.headers.get('content-length'), '16');
   assert.equal(headRes.headers.get('accept-ranges'), 'bytes');
-  assert.equal(headRes.headers.get('access-control-allow-origin'), '*');
+  assert.equal(headRes.headers.get('access-control-allow-origin'), 'aelion-video://player');
   assert.equal(headRes.headers.get('cross-origin-resource-policy'), 'cross-origin');
 
   const rangeRes = handle(new Request(assetUrl, { headers: { Range: 'bytes=2-5' } }));

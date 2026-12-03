@@ -390,6 +390,12 @@ export interface AelionExportJobSnapshot {
   readonly progress: number;
 }
 
+/** Part of the Sequence to export, `[startUs, endUs)`. The output starts at zero. */
+export interface AelionExportRange {
+  readonly startUs: number;
+  readonly endUs: number;
+}
+
 interface AelionProfileExportBaseOptions {
   readonly sink: WebMExportOptions['sink'];
   readonly signal?: AbortSignal;
@@ -398,6 +404,8 @@ interface AelionProfileExportBaseOptions {
   /** Moves muxed WebCodecs encode/mux work off the page main thread when supported. */
   readonly execution?: 'worker' | 'inline';
   readonly audioProcessing?: AelionAudioMasteringOptions;
+  /** Video, audio and GIF profiles: export only this part of the Sequence. Stills ignore it. */
+  readonly range?: AelionExportRange;
 }
 
 export type AelionProfileExportOptions =

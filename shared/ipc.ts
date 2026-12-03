@@ -41,6 +41,12 @@ export const INVOKE_CHANNELS = {
   videoQuickEdit: 'video:quick-edit',
   videoProjectFrame: 'video:project-frame',
   videoMediaPoster: 'video:media-poster',
+  videoProjectRevision: 'video:project-revision',
+  videoEngineState: 'video:engine-state',
+  videoAssetFilmstrip: 'video:asset-filmstrip',
+  videoAssetWaveform: 'video:asset-waveform',
+  videoPickMedia: 'video:pick-media',
+  videoChooseExportPath: 'video:choose-export-path',
   // Preview
   focusPreviewFeedback: 'preview:focus-feedback',
   patchPreviewHtml: 'preview:html-edits',

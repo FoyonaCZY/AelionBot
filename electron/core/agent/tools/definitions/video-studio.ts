@@ -1,33 +1,46 @@
 // Bot creative tools for AelionSDK Video Studio project creation, timeline editing, visual frame self-check, and export.
+import {
+  VIDEO_ANIMATIONS,
+  VIDEO_EFFECTS,
+  VIDEO_LAYERS,
+  VIDEO_LOOP_ANIMATIONS,
+  VIDEO_TRANSITIONS,
+} from '../../../../../shared/video/video-effects-catalog';
 import type { ToolDefinition } from '../../../model/model';
 import { string, tool } from './shared';
 
-const TRANSITION_ENUM = ['cross-dissolve', 'fade-black', 'fade-white', 'slide-left', 'slide-right'];
-const EFFECT_ENUM = [
-  'warm-film',
-  'soft-glow',
-  'grayscale',
-  'sepia',
-  'cinematic',
-  'blur',
-  'brightness',
-  'contrast',
-  'saturate',
-  'hue-rotate',
-];
+const TRANSITION_ENUM = VIDEO_TRANSITIONS.map((transition) => transition.id);
+const EFFECT_ENUM = VIDEO_EFFECTS.map((effect) => effect.id);
+
+/** Parameters of the effects that have more than a strength, e.g. `vignette(amount,size,softness)`. */
+const EFFECT_PARAMS = VIDEO_EFFECTS.flatMap((effect) => {
+  const params = effect.params.filter((param) => !param.hidden).map((param) => param.id);
+  return params.length === 1 && (params[0] === 'value' || params[0] === 'intensity')
+    ? []
+    : [`${effect.id}(${params.join(',')})`];
+}).join(' ');
+
+const integer = (minimum: number) => ({ type: 'integer', minimum });
+const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] });
 
 const VEC2_SCHEMA = {
   type: 'object',
-  properties: {
-    x: { type: 'number' },
-    y: { type: 'number' },
-  },
+  properties: { x: { type: 'number' }, y: { type: 'number' } },
   required: ['x', 'y'],
+  additionalProperties: false,
+};
+
+const CROP_SCHEMA = {
+  type: 'object',
+  properties: Object.fromEntries(
+    ['left', 'top', 'right', 'bottom'].map((side) => [side, { type: 'number', minimum: 0, maximum: 1 }]),
+  ),
   additionalProperties: false,
 };
 
 const CLIP_STYLE_SCHEMA = {
   type: 'object',
+  description: "A clip's picture: position in canvas px, anchor 0–1, scale, rotation, opacity, crop 0–1",
   properties: {
     fit: { type: 'string', enum: ['contain', 'cover', 'fill', 'none'] },
     opacity: { type: 'number', minimum: 0, maximum: 1 },
@@ -35,23 +48,53 @@ const CLIP_STYLE_SCHEMA = {
     anchor: VEC2_SCHEMA,
     scale: VEC2_SCHEMA,
     rotationDeg: { type: 'number' },
-    crop: {
-      type: 'object',
-      properties: {
-        left: { type: 'number', minimum: 0, maximum: 1 },
-        top: { type: 'number', minimum: 0, maximum: 1 },
-        right: { type: 'number', minimum: 0, maximum: 1 },
-        bottom: { type: 'number', minimum: 0, maximum: 1 },
-      },
-      additionalProperties: false,
+    crop: CROP_SCHEMA,
+    blendMode: {
+      type: 'string',
+      enum: [
+        'normal',
+        'multiply',
+        'screen',
+        'overlay',
+        'darken',
+        'lighten',
+        'color-dodge',
+        'color-burn',
+        'hard-light',
+        'soft-light',
+        'difference',
+        'exclusion',
+      ],
     },
-    blendMode: string,
   },
   additionalProperties: false,
 };
 
-const TEXT_BOX_SCHEMA = {
+const TEXT_STYLE_SCHEMA = {
   type: 'object',
+  description: 'Text style; colours are #RRGGBB',
+  properties: {
+    fontFamily: string,
+    fontSizePx: { type: 'number', minimum: 1 },
+    fontWeight: { type: 'number', minimum: 100, maximum: 900 },
+    fontStyle: { type: 'string', enum: ['normal', 'italic'] },
+    fill: string,
+    stroke: string,
+    strokeWidthPx: { type: 'number', minimum: 0 },
+    align: { type: 'string', enum: ['start', 'center', 'end'] },
+    backgroundFill: string,
+    backgroundOpacity: { type: 'number', minimum: 0, maximum: 1 },
+    backgroundPaddingPx: { type: 'number', minimum: 0 },
+    backgroundRadiusPx: { type: 'number', minimum: 0 },
+    lineHeightPx: { type: 'number', minimum: 1 },
+    letterSpacingPx: { type: 'number' },
+  },
+  additionalProperties: false,
+};
+
+const BOX_SCHEMA = {
+  type: 'object',
+  description: 'Canvas px',
   properties: {
     x: { type: 'number' },
     y: { type: 'number' },
@@ -60,6 +103,68 @@ const TEXT_BOX_SCHEMA = {
   },
   additionalProperties: false,
 };
+
+const EDGE_ANIMATION_SCHEMA = nullable({
+  type: 'object',
+  properties: {
+    preset: { type: 'string', enum: VIDEO_ANIMATIONS.map((animation) => animation.id) },
+    durationUs: integer(1),
+  },
+  required: ['preset'],
+  additionalProperties: false,
+});
+
+const OPERATIONS = [
+  'add_clip',
+  'move_clip',
+  'trim_clip',
+  'split_clip',
+  'delete_clip',
+  'duplicate_clip',
+  'replace_asset',
+  'slip_clip',
+  'roll_edit',
+  'slide_clip',
+  'delete_range',
+  'insert_gap',
+  'set_speed',
+  'freeze_frame',
+  'add_text',
+  'update_text',
+  'import_subtitles',
+  'auto_captions',
+  'set_transition',
+  'set_effect',
+  'reorder_effect',
+  'set_keyframes',
+  'set_animation',
+  'add_layer',
+  'update_layer',
+  'set_mask',
+  'set_clip_style',
+  'link_clips',
+  'unlink_clip',
+  'add_track',
+  'update_track',
+  'remove_track',
+  'add_marker',
+  'update_marker',
+  'remove_marker',
+  'set_project',
+  'rename_asset',
+  'remove_asset',
+  'remove_silence',
+  'auto_duck',
+  'normalize_loudness',
+  'snap_to_beats',
+  'set_track_audio',
+  'undo',
+  'redo',
+];
+
+const VIDEO_EDIT_DESCRIPTION = `Edit a Video Studio project; all operations apply as one undo step. Pass expectedRevision from the last result. Times are integer microseconds (1 s = 1000000) on the timeline; keyframe timeUs and ramp atUs count from the clip's start. A video's picture and sound are linked: moves, trims, splits, deletes, speed, slip and freeze apply to both (unlink_clip to edit one alone). style = text style; clipStyle = a clip's picture. The result lists only changed clips; video_project_inspect shows everything.
+Ops: add_clip (mode insert|overwrite), move_clip, trim_clip, split_clip, delete_clip, duplicate_clip, replace_asset, slip_clip (deltaUs>0 shows later media), roll_edit (edge, deltaUs moves the cut), slide_clip (deltaUs moves the clip between its neighbours), delete_range (ripple closes the gap), insert_gap, set_speed (rate 0.05–16, reverse, ramp [{atUs,rate}] or null, preservePitch, keepDuration), freeze_frame (atUs, durationUs), add_text, update_text, import_subtitles, auto_captions (recognizes a clip's or track's speech into captions), set_transition (preset null removes), set_effect (effectId picks one; remove), reorder_effect, set_keyframes (property; effect needs effectId+param; [] removes), set_animation (in/out/loop, null removes), add_layer/update_layer, set_mask (sourceClipId null removes), set_clip_style (clipStyle, gainDb, pan, fades, enabled, name), link_clips, unlink_clip, add_track/update_track/remove_track, add_marker/update_marker/remove_marker, set_project, rename_asset, remove_asset, remove_silence, auto_duck, normalize_loudness, snap_to_beats, undo, redo.
+Effect params: ${EFFECT_PARAMS}; others take intensity 0–1.`;
 
 export const VIDEO_STUDIO_TOOLS: ToolDefinition[] = [
   tool(
@@ -87,12 +192,12 @@ export const VIDEO_STUDIO_TOOLS: ToolDefinition[] = [
   ),
   tool(
     'video_project_inspect',
-    'Inspect a Video Studio project timeline: tracks, clips, start/duration in microseconds, effects, transitions, imported assets, revision, and recent exports.',
+    'Inspect a Video Studio project: tracks and clips (times in microseconds, picture style, sound, effects, keyframes, animation, layers, masks, links, transitions), markers, assets, revision and recent exports. Without projectId, lists your projects.',
     {
-      projectId: { type: 'string', description: 'Video project ID' },
+      projectId: { type: 'string', description: 'Video project ID; omit to list projects' },
       includeProjectJson: { type: 'boolean', description: 'Include full canonical AelionSDK v2.0 project JSON' },
     },
-    ['projectId'],
+    [],
   ),
   tool(
     'video_asset_import',
@@ -124,7 +229,7 @@ export const VIDEO_STUDIO_TOOLS: ToolDefinition[] = [
   ),
   tool(
     'video_edit',
-    'Apply one or more atomic timeline edit operations to a Video Studio project as a single undo step. Always pass expectedRevision from the latest create/inspect/edit result to avoid conflicting edits. All timestamps and durations are integer microseconds (1 second = 1000000).',
+    VIDEO_EDIT_DESCRIPTION,
     {
       projectId: { type: 'string', description: 'Video project ID' },
       expectedRevision: { type: 'string', description: 'Expected revision string for optimistic locking' },
@@ -136,53 +241,56 @@ export const VIDEO_STUDIO_TOOLS: ToolDefinition[] = [
         items: {
           type: 'object',
           properties: {
-            op: {
-              type: 'string',
-              enum: [
-                'add_clip',
-                'move_clip',
-                'trim_clip',
-                'split_clip',
-                'delete_clip',
-                'replace_asset',
-                'add_text',
-                'update_text',
-                'import_subtitles',
-                'set_transition',
-                'set_effect',
-                'set_keyframes',
-                'remove_silence',
-                'auto_duck',
-                'normalize_loudness',
-                'snap_to_beats',
-                'set_track_audio',
-                'set_clip_style',
-                'undo',
-                'redo',
-              ],
-            },
+            op: { type: 'string', enum: OPERATIONS },
             clipId: string,
             rightClipId: string,
+            newClipId: string,
             trackId: string,
+            trackIds: { type: 'array', items: string },
             trackKind: { type: 'string', enum: ['visual', 'audio', 'caption'] },
             assetId: string,
-            kind: { type: 'string', enum: ['video', 'audio', 'image'] },
-            startUs: { type: 'integer', minimum: 0 },
-            durationUs: { type: 'integer', minimum: 1 },
-            sourceStartUs: { type: 'integer', minimum: 0 },
-            atUs: { type: 'integer', minimum: 0 },
+            kind: {
+              type: 'string',
+              enum: ['video', 'audio', 'image', 'visual', 'caption'],
+              description: 'add_clip: video|audio|image; add_track: visual|audio|caption',
+            },
+            mode: { type: 'string', enum: ['insert', 'overwrite'] },
+            startUs: integer(0),
+            endUs: integer(0),
+            durationUs: integer(1),
+            sourceStartUs: integer(0),
+            atUs: integer(0),
+            deltaUs: { type: 'integer' },
+            edge: { type: 'string', enum: ['start', 'end'] },
+            index: { type: 'integer', minimum: 0, description: 'Track or effect position (0 = bottom/first)' },
             name: string,
             ripple: { type: 'boolean' },
             keepDuration: { type: 'boolean' },
             rate: { type: 'number', minimum: 0.05, maximum: 16 },
+            reverse: { type: 'boolean' },
+            ramp: nullable({
+              type: 'array',
+              minItems: 1,
+              items: {
+                type: 'object',
+                properties: { atUs: integer(0), rate: { type: 'number', minimum: 0, maximum: 16 } },
+                required: ['atUs', 'rate'],
+                additionalProperties: false,
+              },
+            }),
+            preservePitch: { type: 'boolean' },
             gainDb: { type: 'number', minimum: -96, maximum: 36 },
             pan: { type: 'number', minimum: -1, maximum: 1 },
-            fadeInUs: { type: 'integer', minimum: 0 },
-            fadeOutUs: { type: 'integer', minimum: 0 },
+            fadeInUs: integer(0),
+            fadeOutUs: integer(0),
+            enabled: { type: 'boolean' },
+            locked: { type: 'boolean' },
+            muted: { type: 'boolean' },
+            solo: { type: 'boolean' },
             role: { type: 'string', enum: ['text', 'caption'] },
             text: string,
-            box: TEXT_BOX_SCHEMA,
-            style: { type: 'object', additionalProperties: true },
+            box: BOX_SCHEMA,
+            style: TEXT_STYLE_SCHEMA,
             clipStyle: CLIP_STYLE_SCHEMA,
             format: { type: 'string', enum: ['srt', 'vtt', 'cues'] },
             content: string,
@@ -190,57 +298,87 @@ export const VIDEO_STUDIO_TOOLS: ToolDefinition[] = [
               type: 'array',
               items: {
                 type: 'object',
-                properties: {
-                  startUs: { type: 'integer', minimum: 0 },
-                  endUs: { type: 'integer', minimum: 1 },
-                  text: string,
-                },
+                properties: { startUs: integer(0), endUs: integer(1), text: string },
                 required: ['startUs', 'endUs', 'text'],
                 additionalProperties: false,
               },
             },
             replaceExisting: { type: 'boolean' },
+            maxCueUs: integer(500_000),
+            maxChars: integer(4),
             fromClipId: string,
             toClipId: string,
-            preset: {
-              anyOf: [{ type: 'string', enum: [...TRANSITION_ENUM, ...EFFECT_ENUM] }, { type: 'null' }],
-            },
-            enabled: { type: 'boolean' },
+            preset: nullable({ type: 'string', enum: [...new Set([...TRANSITION_ENUM, ...EFFECT_ENUM])] }),
+            effectId: string,
             intensity: { type: 'number', minimum: 0, maximum: 4 },
             params: { type: 'object', additionalProperties: { type: 'number' } },
             remove: { type: 'boolean' },
-            property: { type: 'string', enum: ['opacity', 'position', 'scale', 'rotation', 'gain', 'pan'] },
+            property: {
+              type: 'string',
+              enum: ['opacity', 'position', 'scale', 'rotation', 'anchor', 'crop', 'gain', 'pan', 'effect'],
+            },
+            param: string,
             keyframes: {
               type: 'array',
               items: {
                 type: 'object',
                 properties: {
-                  timeUs: { type: 'integer', minimum: 0 },
-                  value: { anyOf: [{ type: 'number' }, VEC2_SCHEMA] },
-                  interpolation: { type: 'string', enum: ['linear', 'hold', 'cubic'] },
+                  timeUs: integer(0),
+                  value: { anyOf: [{ type: 'number' }, VEC2_SCHEMA, CROP_SCHEMA] },
+                  interpolation: { type: 'string', enum: ['linear', 'hold', 'ease-in', 'ease-out', 'ease-in-out'] },
                 },
                 required: ['timeUs', 'value'],
                 additionalProperties: false,
               },
             },
+            in: EDGE_ANIMATION_SCHEMA,
+            out: EDGE_ANIMATION_SCHEMA,
+            loop: nullable({
+              type: 'object',
+              properties: {
+                preset: { type: 'string', enum: VIDEO_LOOP_ANIMATIONS.map((animation) => animation.id) },
+                periodUs: integer(50_000),
+                amount: { type: 'number', minimum: 0, maximum: 10 },
+              },
+              required: ['preset'],
+              additionalProperties: false,
+            }),
+            layer: { type: 'string', enum: VIDEO_LAYERS.map((layer) => layer.id) },
+            color: { type: 'string', description: '#RRGGBB' },
+            colors: { type: 'array', minItems: 2, maxItems: 16, items: string },
+            angleDeg: { type: 'number' },
+            cornerRadiusPx: { type: 'number', minimum: 0 },
+            strokeColor: string,
+            strokeWidthPx: { type: 'number', minimum: 0 },
+            sourceClipId: nullable(string),
+            channel: { type: 'string', enum: ['alpha', 'luma'] },
+            invert: { type: 'boolean' },
+            featherPx: { type: 'number', minimum: 0 },
+            clipIds: { type: 'array', items: string },
+            markerId: string,
+            timeUs: integer(0),
+            label: string,
+            note: string,
+            title: string,
+            aspect: { type: 'string', enum: ['16:9', '9:16', '1:1', '4:5', '4:3'] },
+            width: { type: 'integer', minimum: 16, maximum: 8192 },
+            height: { type: 'integer', minimum: 16, maximum: 8192 },
+            fps: { type: 'number', minimum: 1, maximum: 120 },
+            backgroundColor: string,
             thresholdDb: { type: 'number' },
-            minimumSilenceUs: { type: 'integer', minimum: 0 },
-            paddingUs: { type: 'integer', minimum: 0 },
+            minimumSilenceUs: integer(0),
+            paddingUs: integer(0),
             programTrackIds: { type: 'array', items: string },
             sidechainTrackIds: { type: 'array', items: string },
             reductionDb: { type: 'number' },
-            attackUs: { type: 'integer', minimum: 0 },
-            releaseUs: { type: 'integer', minimum: 0 },
+            attackUs: integer(0),
+            releaseUs: integer(0),
             targetLufs: { type: 'number' },
             maximumGainDb: { type: 'number', minimum: 0 },
             ceilingDbtp: { type: 'number' },
             audioTrackId: string,
             audioClipId: string,
-            clipIds: { type: 'array', items: string },
-            maxOffsetUs: { type: 'integer', minimum: 1 },
-            muted: { type: 'boolean' },
-            solo: { type: 'boolean' },
-            locked: { type: 'boolean' },
+            maxOffsetUs: integer(1),
           },
           required: ['op'],
           additionalProperties: false,
@@ -272,12 +410,12 @@ export const VIDEO_STUDIO_TOOLS: ToolDefinition[] = [
   ),
   tool(
     'video_export',
-    'Export a Video Studio project to mp4, webm, wav, gif, or png using the AelionSDK WebCodecs/WebGL2 render engine. MP4 automatically negotiates codec support and falls back to WebM if needed; GIF automatically scales down to <= 480px width and <= 12 fps.',
+    'Export a Video Studio project: mp4 (codec h264, hevc or av1), webm (vp9), wav, gif (<= 480 px, 12 fps), png/jpeg/webp stills at timeSec, or srt/vtt captions. Falls back to a codec the device encodes (job.negotiatedCodec says which). Optionally only part of the timeline.',
     {
       projectId: { type: 'string', description: 'Video project ID' },
       format: {
         type: 'string',
-        enum: ['mp4', 'webm', 'wav', 'gif', 'png'],
+        enum: ['mp4', 'webm', 'wav', 'gif', 'png', 'jpeg', 'webp', 'srt', 'vtt'],
         description: 'Export format (default mp4)',
       },
       quality: {
@@ -285,12 +423,22 @@ export const VIDEO_STUDIO_TOOLS: ToolDefinition[] = [
         enum: ['draft', 'standard', 'high'],
         description: 'Quality preset (default standard)',
       },
+      codec: { type: 'string', enum: ['h264', 'hevc', 'av1', 'vp9'] },
+      videoBitrateKbps: {
+        type: 'integer',
+        minimum: 100,
+        maximum: 500_000,
+        description: "Overrides the quality preset's bitrate",
+      },
+      audioBitrateKbps: { type: 'integer', minimum: 32, maximum: 512 },
+      rangeStartSec: { type: 'number', minimum: 0, description: 'Export from here (default the start)' },
+      rangeEndSec: { type: 'number', minimum: 0, description: 'Export up to here (default the end)' },
       outputPath: { type: 'string', description: 'Optional destination file path on the host' },
       attachToChat: { type: 'boolean', description: 'Attach exported file to the current reply when <= 100 MB' },
-      timeSec: { type: 'number', minimum: 0, description: 'Timestamp in seconds when format=png (default 0)' },
+      timeSec: { type: 'number', minimum: 0, description: 'Timestamp in seconds for a still (default 0)' },
       fps: { type: 'number', minimum: 1, maximum: 60, description: 'Optional FPS override' },
-      width: { type: 'integer', minimum: 16, maximum: 4096, description: 'Optional width override' },
-      height: { type: 'integer', minimum: 16, maximum: 4096, description: 'Optional height override' },
+      width: { type: 'integer', minimum: 16, maximum: 4096, description: 'Width override; alone keeps the aspect' },
+      height: { type: 'integer', minimum: 16, maximum: 4096, description: 'Height override; alone keeps the aspect' },
       wait: {
         type: 'boolean',
         description: 'Wait up to 15s for fast exports to finish before returning (default true)',

@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 export interface VideoEngineRpcRequest {
   id: string;
-  action: 'capabilities' | 'analyzeMedia' | 'renderFrames' | 'exportProject';
+  action: 'capabilities' | 'analyzeMedia' | 'renderFrames' | 'exportProject' | 'assetFilmstrip' | 'assetWaveform';
   payload: unknown;
 }
 

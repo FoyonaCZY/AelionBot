@@ -37,6 +37,8 @@ const api: AelionAPI = {
   onPreviewFeedbackInput: subscribe('onPreviewFeedbackInput'),
   onWebPreview: subscribe('onWebPreview'),
   onWebPreviewEscape: subscribe('onWebPreviewEscape'),
+  localPathsForFiles: (files) =>
+    (Array.isArray(files) ? files.slice(0, 100) : []).map((file) => webUtils.getPathForFile(file)).filter(Boolean),
   prepareAttachmentDrop: async (input) => {
     if (!Array.isArray(input.files) || input.files.length > 10) throw Error('一次最多拖入 10 个文件或文件夹');
     const paths: string[] = [],

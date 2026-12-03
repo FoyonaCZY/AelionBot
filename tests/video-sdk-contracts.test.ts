@@ -509,6 +509,7 @@ test('shared Video Studio IPC channels, DTO contracts, and timecoded annotations
   };
   const detail: VideoProjectDetail = {
     ...summary,
+    markers: [],
     sequenceId: 'seq1',
     canUndo: false,
     canRedo: false,

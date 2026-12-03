@@ -1,0 +1,999 @@
+/*
+ * The timeline (Timeline.tsx): toolbar, ruler with markers and the in/out range, track headers and lanes, clips,
+ * transitions, and the guides a gesture shows. Clips and everything on the ruler are placed by translate from
+ * seconds (--s, --d, --at) times the grid's --vs-pps; the playhead by --vs-time on the studio root.
+ */
+.vs-timeline-panel {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  height: var(--vs-bottom);
+  min-height: 0;
+  background: var(--vs-panel);
+}
+.vs-timeline {
+  --vs-head-w: 196px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.vs-root[data-compact] .vs-timeline {
+  --vs-head-w: 132px;
+}
+
+/* ---------- Toolbar ---------- */
+.vs-tl-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  height: 42px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--vs-line);
+}
+.vs-tl-tools {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.vs-tool-seg {
+  min-height: var(--size-sm) !important;
+  padding: 2px !important;
+}
+:root .vs-tool-seg > button {
+  min-height: 24px;
+  width: 30px;
+  padding: 0;
+}
+.vs-divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--vs-line);
+}
+.vs-zoom {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+}
+.vs-zoom > .vc-range {
+  width: 96px;
+}
+.vs-root[data-compact] .vs-zoom > .vc-range {
+  display: none;
+}
+
+/* ---------- Scroll area and grid ---------- */
+.vs-tl-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.vs-tl-grid {
+  --vs-pps: 60;
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+}
+.vs-tl-ruler-row {
+  position: sticky;
+  top: 0;
+  z-index: 7;
+  display: flex;
+  height: 30px;
+  background: var(--vs-panel);
+  box-shadow: 0 1px 0 var(--vs-line);
+}
+.vs-tl-corner {
+  position: sticky;
+  left: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--vs-head-w);
+  padding: 0 12px;
+  background: var(--vs-panel);
+  box-shadow: 1px 0 0 var(--vs-line);
+}
+.vs-tl-time {
+  color: var(--ctl-accent-strong);
+  font: var(--weight-heading) var(--text-small) / 1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+/* ---------- Ruler ---------- */
+.vs-ruler {
+  position: relative;
+  flex: none;
+  height: 30px;
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+.vs-tick {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 9px;
+  border-left: 1px solid color-mix(in srgb, var(--text-muted) 55%, transparent);
+  pointer-events: none;
+  translate: calc(var(--at) * var(--vs-pps) * 1px) 0;
+}
+.vs-tick.is-minor {
+  height: 4px;
+  border-left-color: color-mix(in srgb, var(--text-muted) 32%, transparent);
+}
+.vs-tick > span {
+  position: absolute;
+  bottom: 9px;
+  left: 4px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.vs-ruler-hover {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  z-index: 3;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--ctl-ink);
+  color: var(--ctl-on-ink);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-label);
+  line-height: 18px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  translate: max(0px, calc(var(--hx, 0px) - 50%)) 0;
+  transition: opacity var(--motion-fast);
+}
+.vs-ruler-hover[data-on] {
+  opacity: 1;
+}
+.vs-ruler[data-scrubbing] > .vs-ruler-hover {
+  opacity: 0;
+}
+/* The playhead: a head on the ruler, a line through the lanes. */
+.vs-playhead-head {
+  position: absolute;
+  top: 16px;
+  left: -6px;
+  z-index: 4;
+  width: 12px;
+  height: 14px;
+  background: var(--ctl-accent);
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+  pointer-events: none;
+  translate: calc(var(--vs-time) * var(--vs-pps) * 1px) 0;
+}
+.vs-ruler-stem,
+.vs-playhead-line,
+.vs-snap-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--ctl-accent);
+  pointer-events: none;
+  translate: calc(var(--vs-time) * var(--vs-pps) * 1px) 0;
+}
+.vs-ruler-stem {
+  top: 24px;
+}
+.vs-playhead-line {
+  z-index: 5;
+  width: 1.5px;
+  margin-left: -0.25px;
+}
+.vs-snap-guide {
+  z-index: 6;
+  background: var(--vs-marker);
+  opacity: 0;
+  translate: calc(var(--snap, 0) * var(--vs-pps) * 1px) 0;
+  transition: opacity var(--motion-fast);
+}
+.vs-snap-guide[data-on] {
+  opacity: 1;
+}
+
+/* In and out: a band on the ruler with grips, and a tint across the lanes. */
+.vs-range {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  height: 7px;
+  width: calc((var(--out) - var(--in)) * var(--vs-pps) * 1px);
+  border-radius: 0 0 3px 3px;
+  background: color-mix(in srgb, var(--vs-marker) 70%, transparent);
+  translate: calc(var(--in) * var(--vs-pps) * 1px) 0;
+}
+.vs-range > i {
+  position: absolute;
+  top: 0;
+  width: 8px;
+  height: 16px;
+  background: var(--vs-marker);
+  cursor: ew-resize;
+}
+.vs-range > i[data-range-edge='in'] {
+  left: -1px;
+  border-radius: 0 0 0 4px;
+  clip-path: polygon(0 0, 100% 0, 100% 45%, 25% 100%, 0 100%);
+}
+.vs-range > i[data-range-edge='out'] {
+  right: -1px;
+  border-radius: 0 0 4px 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 75% 100%, 0 45%);
+}
+.vs-range-shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc((var(--out) - var(--in)) * var(--vs-pps) * 1px);
+  background: color-mix(in srgb, var(--vs-marker) 7%, transparent);
+  box-shadow:
+    inset 1px 0 0 color-mix(in srgb, var(--vs-marker) 55%, transparent),
+    inset -1px 0 0 color-mix(in srgb, var(--vs-marker) 55%, transparent);
+  pointer-events: none;
+  translate: calc(var(--in) * var(--vs-pps) * 1px) 0;
+}
+
+/* Markers: a flag in their colour; a range marker carries a bar for its length. */
+.vs-marker {
+  position: absolute;
+  top: 1px;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  height: 15px;
+  cursor: grab;
+  translate: calc(var(--at) * var(--vs-pps) * 1px - 5px) 0;
+}
+.vs-marker > i {
+  flex: none;
+  width: 10px;
+  height: 13px;
+  background: var(--mc);
+  clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
+  transition: scale var(--motion-fast) var(--motion-ease);
+}
+.vs-marker.is-range::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 5px;
+  width: calc(var(--md) * var(--vs-pps) * 1px);
+  height: 4px;
+  border-radius: 0 2px 2px 0;
+  background: color-mix(in srgb, var(--mc) 60%, transparent);
+}
+.vs-marker > b {
+  max-width: 120px;
+  margin-left: 3px;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--mc) 70%, var(--text-ink));
+  font-size: var(--text-micro);
+  font-weight: var(--weight-label);
+  line-height: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vs-marker:hover > i,
+.vs-marker.is-selected > i {
+  scale: 1.2;
+}
+.vs-marker.is-selected > i {
+  box-shadow: none;
+  filter: drop-shadow(0 0 0 var(--ctl-accent)) drop-shadow(0 0 2px var(--ctl-accent));
+}
+
+/* ---------- Rows, headers, lanes ---------- */
+.vs-tl-rows {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 12px;
+}
+.vs-row {
+  --vs-k: var(--vs-k-video);
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.vs-row[data-kind='overlay'] {
+  --vs-k: var(--vs-k-image);
+}
+.vs-row[data-kind='caption'] {
+  --vs-k: var(--vs-k-text);
+}
+.vs-row[data-kind='audio'] {
+  --vs-k: var(--vs-k-audio);
+}
+.vs-track-head {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  box-sizing: border-box;
+  width: var(--vs-head-w);
+  padding: 0 6px 0 2px;
+  background: var(--vs-panel);
+  box-shadow: 1px 0 0 var(--vs-line);
+  white-space: nowrap;
+}
+.vs-track-grip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 24px;
+  color: var(--text-muted);
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity var(--motion-fast);
+}
+.vs-track-head:hover .vs-track-grip {
+  opacity: 0.8;
+}
+.vs-track-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--vs-k) 14%, transparent);
+  color: color-mix(in srgb, var(--vs-k) 75%, var(--text-ink));
+}
+.vs-track-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+  text-overflow: ellipsis;
+  cursor: text;
+}
+.vs-track-rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--ctl-fill);
+  box-shadow: var(--ctl-focus);
+  color: var(--text-ink);
+  font: inherit;
+  font-size: var(--text-caption);
+  outline: none;
+}
+.vs-track-buttons {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 1px;
+}
+.vs-row[data-height='compact'] .vs-track-icon {
+  display: none;
+}
+.vs-root[data-compact] .vs-track-buttons > .vs-toggle:not([aria-pressed='true']):not([aria-haspopup]) {
+  display: none;
+}
+/* M, S, the eye, the lock: small square toggles; on is the state blue. */
+.vs-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-heading);
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast),
+    scale var(--motion-fast) var(--motion-ease);
+}
+.vs-toggle:not(:disabled):hover {
+  background: var(--ctl-fill-hover);
+  color: var(--text-ink);
+}
+.vs-toggle:not(:disabled):active {
+  background: var(--ctl-fill-press);
+  scale: 0.9;
+}
+.vs-toggle[aria-pressed='true'],
+.vs-toggle[aria-pressed='true']:not(:disabled):hover {
+  background: var(--ctl-accent-soft);
+  color: var(--ctl-accent-strong);
+}
+.vs-toggle:disabled {
+  opacity: 0.42;
+}
+.vs-track-menu-wrap {
+  position: relative;
+}
+.vs-track-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  min-width: 200px;
+}
+
+.vs-lane {
+  position: relative;
+  flex: 1 0 auto;
+  background: color-mix(in srgb, var(--ctl-fill) 55%, transparent);
+}
+.vs-row.is-hidden > .vs-lane,
+.vs-row.is-muted > .vs-lane {
+  opacity: 0.5;
+}
+.vs-row.is-locked > .vs-lane {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--ctl-fill) 55%, transparent) 0 6px,
+    color-mix(in srgb, var(--ctl-fill) 100%, transparent) 6px 12px
+  );
+}
+.vs-tl-empty {
+  padding: 18px calc(var(--vs-head-w) + 16px);
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+}
+.vs-lane-overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--vs-head-w);
+  right: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+/* ---------- Clips ---------- */
+.vs-clip {
+  --vs-k: var(--vs-k-video);
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  left: 0;
+  box-sizing: border-box;
+  width: max(4px, calc(var(--d) * var(--vs-pps) * 1px - 1px));
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--vs-k) 22%, var(--vs-panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vs-k) 45%, transparent);
+  color: color-mix(in srgb, var(--vs-k) 55%, var(--text-ink));
+  font-size: var(--text-micro);
+  font-weight: var(--weight-label);
+  white-space: nowrap;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  translate: calc(var(--plan-s, var(--s)) * var(--vs-pps) * 1px + var(--drag-x, 0px)) var(--drag-y, 0px);
+  transition:
+    background-color var(--motion-fast),
+    box-shadow var(--motion-menu) var(--motion-ease),
+    opacity var(--motion-fast);
+}
+.vs-clip[data-kind='image'] {
+  --vs-k: var(--vs-k-image);
+}
+.vs-clip:is([data-kind='text'], [data-kind='caption']) {
+  --vs-k: var(--vs-k-text);
+}
+.vs-clip[data-kind='audio'] {
+  --vs-k: var(--vs-k-audio);
+}
+.vs-clip:is([data-kind='shape'], [data-kind='generator']) {
+  --vs-k: var(--vs-k-shape);
+}
+.vs-clip:is([data-kind='adjustment'], [data-kind='gap']) {
+  --vs-k: var(--vs-k-neutral);
+  background: color-mix(in srgb, var(--vs-k) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vs-k) 40%, transparent);
+}
+.vs-clip:hover {
+  background-color: color-mix(in srgb, var(--vs-k) 30%, var(--vs-panel));
+}
+.vs-clip.is-off {
+  opacity: 0.45;
+}
+.vs-clip.is-off::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 5px,
+    color-mix(in srgb, var(--vs-panel) 55%, transparent) 5px 7px
+  );
+  pointer-events: none;
+}
+.vs-clip.is-locked {
+  cursor: default;
+}
+.vs-clip.is-selected {
+  z-index: 2;
+}
+.vs-clip-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 2px var(--ctl-accent),
+    inset 0 0 0 3px color-mix(in srgb, var(--vs-panel) 60%, transparent);
+  pointer-events: none;
+}
+.vs-clip[data-drag] {
+  z-index: 4;
+  cursor: grabbing;
+}
+.vs-clip[data-drag='move'] {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--vs-k) 50%, transparent),
+    var(--elev-2);
+  opacity: 0.92;
+}
+.vs-clip:is([data-drag='trim-start'], [data-drag='trim-end']) {
+  cursor: ew-resize;
+}
+.vs-timeline[data-tool='blade'] .vs-clip {
+  cursor: crosshair;
+}
+.vs-timeline[data-tool='trim'] .vs-clip:not(.is-locked) {
+  cursor: ew-resize;
+}
+
+/* Thumbnails and waveform; a slip slides them inside the clip. */
+.vs-clip-film {
+  position: absolute;
+  inset: 0;
+  background: var(--vs-poster) left center / auto 100% repeat-x;
+  pointer-events: none;
+  translate: var(--slip, 0px) 0;
+}
+.vs-clip-film.is-tiles {
+  background: none;
+}
+.vs-clip-tile {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: center / cover no-repeat;
+  box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.18);
+}
+.vs-clip-fill {
+  position: absolute;
+  inset: 0;
+  opacity: 0.85;
+  pointer-events: none;
+}
+.vs-clip-wave {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  height: calc(100% - 6px);
+  fill: color-mix(in srgb, var(--vs-k) 70%, var(--text-ink));
+  opacity: 0.85;
+  pointer-events: none;
+  translate: var(--slip, 0px) 0;
+}
+.vs-clip-wave.is-muted {
+  opacity: 0.4;
+}
+.vs-clip-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--vs-panel) 55%, transparent);
+  pointer-events: none;
+}
+.vs-clip-fade.is-in {
+  left: 0;
+  clip-path: polygon(0 0, 0 100%, 100% 0);
+}
+.vs-clip-fade.is-out {
+  right: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+.vs-clip-anim {
+  position: absolute;
+  bottom: 0;
+  z-index: 1;
+  height: 3px;
+  background: color-mix(in srgb, var(--vs-k-text) 80%, transparent);
+  pointer-events: none;
+}
+.vs-clip-anim.is-in {
+  left: 0;
+  border-radius: 0 2px 2px 0;
+}
+.vs-clip-anim.is-out {
+  right: 0;
+  border-radius: 2px 0 0 2px;
+}
+.vs-clip-label {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  line-height: 17px;
+  pointer-events: none;
+}
+.vs-clip-label.is-tag {
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--vs-panel) 82%, transparent);
+}
+.vs-clip-label.is-dark {
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  backdrop-filter: blur(6px);
+}
+.vs-clip-label > svg {
+  flex: none;
+}
+.vs-clip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vs-clip-label > em {
+  flex: none;
+  font-style: normal;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+.vs-row[data-height='compact'] .vs-clip-label {
+  top: 50%;
+  translate: 0 -50%;
+}
+.vs-clip-badges {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  pointer-events: none;
+}
+.vs-clip-badges > b {
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--vs-panel) 82%, transparent);
+  color: color-mix(in srgb, var(--vs-k) 70%, var(--text-ink));
+  font-size: 10px;
+  font-weight: var(--weight-heading);
+  line-height: 1;
+}
+.vs-row[data-height='compact'] .vs-clip-badges {
+  display: none;
+}
+.vs-clip-keys {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  left: 0;
+  z-index: 2;
+  height: 9px;
+  pointer-events: none;
+}
+.vs-clip-keys > i {
+  position: absolute;
+  top: 0;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--ctl-accent);
+  rotate: 45deg;
+}
+.vs-clip-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--ctl-accent) 18%, transparent);
+  box-shadow: inset 0 0 0 2px var(--ctl-accent);
+  pointer-events: none;
+}
+/* Trim grips: there on hover, kept on the selected clip. */
+.vs-clip-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 8px;
+  cursor: ew-resize;
+}
+.vs-clip-grip::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 3px;
+  height: min(18px, 60%);
+  border-radius: 2px;
+  background: var(--ctl-accent);
+  opacity: 0;
+  translate: 0 -50%;
+  transition:
+    opacity var(--motion-fast),
+    scale var(--motion-fast) var(--motion-ease);
+}
+.vs-clip-grip.is-left {
+  left: 0;
+}
+.vs-clip-grip.is-left::after {
+  left: 2px;
+}
+.vs-clip-grip.is-right {
+  right: 0;
+}
+.vs-clip-grip.is-right::after {
+  right: 2px;
+}
+.vs-clip:hover > .vs-clip-grip::after {
+  opacity: 0.5;
+}
+.vs-clip.is-selected > .vs-clip-grip::after,
+.vs-clip > .vs-clip-grip:hover::after,
+.vs-clip[data-drag='trim-start'] > .vs-clip-grip.is-left::after,
+.vs-clip[data-drag='trim-end'] > .vs-clip-grip.is-right::after {
+  opacity: 1;
+}
+.vs-clip > .vs-clip-grip:hover::after {
+  scale: 1.3 1.15;
+}
+.vs-timeline[data-tool='blade'] .vs-clip-grip {
+  display: none;
+}
+
+/* Where a dragged clip would land on the main track: an outline the others open up around. */
+.vs-drop-slot {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  left: 0;
+  box-sizing: border-box;
+  width: max(4px, calc(var(--d, 0) * var(--vs-pps) * 1px - 1px));
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--ctl-accent) 8%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ctl-accent) 55%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  translate: calc(var(--s, 0) * var(--vs-pps) * 1px) 0;
+}
+.vs-drop-slot[data-on] {
+  opacity: 1;
+}
+.vs-drop-ghost {
+  position: absolute;
+  left: 0;
+  box-sizing: border-box;
+  width: max(6px, calc(var(--d) * var(--vs-pps) * 1px));
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--ctl-accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--ctl-accent);
+  translate: calc(var(--s) * var(--vs-pps) * 1px) 0;
+}
+
+/* Transitions sit across the cut; their ends drag to change the length. */
+.vs-transition {
+  position: absolute;
+  top: 46%;
+  bottom: 4px;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: max(16px, calc(var(--td) * var(--vs-pps) * 1px));
+  border-radius: var(--radius-xs);
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--vs-panel) 92%, transparent),
+    color-mix(in srgb, var(--ctl-accent) 30%, var(--vs-panel))
+  );
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ctl-accent) 50%, transparent),
+    var(--elev-1);
+  color: var(--ctl-accent-strong);
+  cursor: pointer;
+  translate: calc((var(--cut) - var(--td) / 2) * var(--vs-pps) * 1px) 0;
+}
+.vs-transition.is-selected {
+  box-shadow:
+    inset 0 0 0 2px var(--ctl-accent),
+    var(--elev-1);
+}
+.vs-transition.is-drop {
+  background: color-mix(in srgb, var(--ctl-accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--ctl-accent);
+}
+.vs-transition > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+.vs-transition > i[data-tgrip='left'] {
+  left: -2px;
+}
+.vs-transition > i[data-tgrip='right'] {
+  right: -2px;
+}
+.vs-transition:is(:hover, .is-selected) > i::after {
+  content: '';
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--ctl-accent);
+}
+
+/* ---------- What gestures show ---------- */
+.vs-blade-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 7;
+  width: 1px;
+  background: #ff4f4f;
+  opacity: 0;
+  pointer-events: none;
+}
+.vs-blade-line[data-on] {
+  opacity: 1;
+}
+.vs-blade-line::after {
+  content: attr(data-time);
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 0;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: #ff4f4f;
+  color: #fff;
+  font-size: 10px;
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  white-space: nowrap;
+  translate: -50% 0;
+}
+.vs-marquee {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  box-sizing: border-box;
+  border: 1px solid var(--ctl-accent);
+  background: color-mix(in srgb, var(--ctl-accent) 10%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+.vs-marquee[data-on] {
+  opacity: 1;
+}
+.vs-insert-line {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 7;
+  height: 2px;
+  background: var(--ctl-accent);
+  opacity: 0;
+  pointer-events: none;
+}
+.vs-insert-line[data-on] {
+  opacity: 1;
+}
+.vs-drag-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 9;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--ctl-ink);
+  box-shadow: var(--elev-1);
+  color: var(--ctl-on-ink);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  translate: calc(var(--tag-x, 0px) - 50%) var(--tag-y, 0px);
+  transition: opacity var(--motion-fast);
+}
+.vs-drag-tag[data-on] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A moved clip's neighbours slide aside as it passes them, and when it is let go it glides into its place. */
+  .vs-tl-grid:is([data-moving], [data-settling]) .vs-clip:not([data-drag]) {
+    transition:
+      translate var(--motion-view) var(--motion-ease),
+      background-color var(--motion-fast),
+      box-shadow var(--motion-menu) var(--motion-ease),
+      opacity var(--motion-fast);
+  }
+  .vs-tl-grid:is([data-moving], [data-settling]) .vs-transition {
+    transition: translate var(--motion-view) var(--motion-ease);
+  }
+  .vs-drop-slot {
+    transition: opacity var(--motion-fast);
+  }
+  .vs-drop-slot[data-glide] {
+    transition:
+      opacity var(--motion-fast),
+      translate var(--motion-view) var(--motion-ease);
+  }
+  .vs-timeline-panel {
+    animation: motion-view-in var(--motion-view) var(--motion-ease) backwards;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vs-clip,
+  .vs-clip-grip::after,
+  .vs-toggle,
+  .vs-ruler-hover,
+  .vs-snap-guide,
+  .vs-drag-tag,
+  .vs-track-grip,
+  .vs-marker > i {
+    transition: none;
+  }
+}

@@ -22,7 +22,11 @@ import { renderCanvasExport } from './windows/canvas-export-renderer';
 import { WebPreviewBrowser } from './windows/web-preview';
 import { MEDIA_STREAM_SCHEME, MediaStreamRegistry } from './core/attachments/media-stream';
 import { VIDEO_ENGINE_SCHEME, VideoProjects } from './core/video/video-projects';
-import { registerVideoEngineProtocol, VideoMediaTokenRegistry } from './core/video/video-engine-protocol';
+import {
+  registerVideoEngineProtocol,
+  VIDEO_ENGINE_ORIGIN,
+  VideoMediaTokenRegistry,
+} from './core/video/video-engine-protocol';
 import { VideoStudioService } from './core/video/video-studio-service';
 import { VIDEO_ENGINE_PARTITION, VideoEngineWindow } from './windows/video-engine-window';
 import { protocol, session } from 'electron';
@@ -1153,6 +1157,8 @@ async function initialize() {
       attachments.importForBot(botId, name, bytes, sourcePath),
     resolveHostPath: (rawPath) => host.resolveFilePath(rawPath),
     changed,
+    speech,
+    ...(audioCodecs ? { decodeAudio: audioCodecs.decode.bind(audioCodecs) } : {}),
   });
   const videoProtocolDeps = {
     runtimeDir: join(__dirname, '..', 'dist', 'video-runtime'),
@@ -1161,7 +1167,9 @@ async function initialize() {
   };
   const unregisterDefaultVideoProtocol = registerVideoEngineProtocol(protocol, videoProtocolDeps);
   const videoEngineSessionProtocol = session.fromPartition(VIDEO_ENGINE_PARTITION).protocol;
-  const unregisterEngineVideoProtocol = registerVideoEngineProtocol(videoEngineSessionProtocol, videoProtocolDeps);
+  const unregisterEngineVideoProtocol = registerVideoEngineProtocol(videoEngineSessionProtocol, videoProtocolDeps, {
+    readerOrigin: VIDEO_ENGINE_ORIGIN,
+  });
   videoEngineSessionProtocol.handle(MEDIA_STREAM_SCHEME, (request) => mediaStreams.handle(request));
   unregisterVideoProtocol = () => {
     unregisterDefaultVideoProtocol();

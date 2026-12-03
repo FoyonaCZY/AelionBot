@@ -1,6 +1,6 @@
 import { renderIrAudio } from '@aelionsdk/audio';
 import { probeCapabilities } from '@aelionsdk/capability';
-import { AelionError, type Diagnostic, type JsonObject } from '@aelionsdk/core';
+import { AelionError, sampleIndexAtTime, type Diagnostic, type JsonObject } from '@aelionsdk/core';
 import {
   createRemoteExportContentId,
   exportFrozenRenderIrAv1Mp4,
@@ -56,6 +56,7 @@ import type {
   AelionExportJob,
   AelionExportJobSnapshot,
   AelionExportOptions,
+  AelionExportRange,
   AelionInteractiveEdit,
   AelionInteractiveEditOptions,
   AelionFilmstripOptions,
@@ -83,6 +84,30 @@ import type {
 
 function unloaded(): Error {
   return new Error('Load an Aelion Project before using this session');
+}
+
+/** The part of the Sequence a ranged export covers, in time and in audio frames. */
+interface ExportWindow {
+  readonly startUs: number;
+  readonly durationUs: number;
+  readonly startFrame: number;
+  readonly frameCount: number;
+}
+
+function exportWindow(ir: RenderIr, range: AelionExportRange): ExportWindow {
+  const { startUs, endUs } = range;
+  if (!Number.isSafeInteger(startUs) || !Number.isSafeInteger(endUs) || startUs < 0 || endUs <= startUs) {
+    throw new RangeError('Export range must be whole microseconds with 0 <= startUs < endUs');
+  }
+  if (startUs >= ir.durationUs) throw new RangeError('Export range starts after the end of the Sequence');
+  const end = Math.min(endUs, ir.durationUs);
+  const startFrame = sampleIndexAtTime(startUs, ir.sampleRate, 'floor');
+  return {
+    startUs,
+    durationUs: end - startUs,
+    startFrame,
+    frameCount: Math.max(0, sampleIndexAtTime(end, ir.sampleRate, 'floor') - startFrame),
+  };
 }
 
 function channelCountForLayout(layout: string): number {
@@ -1211,11 +1236,15 @@ export class AelionSession implements AelionSessionApi {
       readonly ir: RenderIr;
       readonly media: AelionMediaProvider;
     },
+    window?: ExportWindow,
   ): FrozenWebMExportOptions {
     const ir = frozen?.ir ?? this.requireIr();
     const media = frozen?.media ?? this.requireMedia();
+    const offsetUs = window?.startUs ?? 0;
+    const offsetFrames = window?.startFrame ?? 0;
     return {
-      ir,
+      // The encoders size the output from the IR; rendering below still reads the whole Sequence, shifted.
+      ir: window === undefined ? ir : { ...ir, durationUs: window.durationUs },
       projectRevision: ir.revision,
       videoBitrate: options.videoBitrate ?? 8_000_000,
       audioBitrate: options.audioBitrate ?? 192_000,
@@ -1224,13 +1253,13 @@ export class AelionSession implements AelionSessionApi {
         : { workerUrl: this.#options.runtimeAssets.exportWorker }),
       ...(options.execution === undefined ? {} : { execution: options.execution }),
       sink: options.sink,
-      renderFrame: (request) => this.#renderExportFrame(ir, media, request, signal),
+      renderFrame: (request) => this.#renderExportFrame(ir, media, request, signal, offsetUs),
       renderAudio:
         masteredRenderAudio ??
         ((request) =>
           renderIrAudio({
             ir,
-            startFrame: request.startFrame,
+            startFrame: request.startFrame + offsetFrames,
             frameCount: request.frameCount,
             channelCount: request.channelCount,
             source: media,
@@ -1253,12 +1282,14 @@ export class AelionSession implements AelionSessionApi {
     source: AelionMediaProvider,
     processing: AelionAudioMasteringOptions | undefined,
     signal: AbortSignal,
+    window?: ExportWindow,
   ) {
     return createMasteredAudioRenderer({
       ir,
       source,
       ...(processing === undefined ? {} : { processing }),
       signal,
+      ...(window === undefined ? {} : { startFrame: window.startFrame, frameCount: window.frameCount }),
     });
   }
 
@@ -1351,8 +1382,11 @@ export class AelionSession implements AelionSessionApi {
     media: AelionMediaProvider,
     request: { readonly timestampUs: number; readonly durationUs: number },
     signal?: AbortSignal,
+    offsetUs = 0,
   ): Promise<VideoFrame> {
-    const direct = await this.#takeDirectFrame(ir, media, request.timestampUs, 'export', signal);
+    // A ranged export renders Sequence time `offsetUs + timestampUs` into an output frame stamped `timestampUs`.
+    const sequenceTimeUs = request.timestampUs + offsetUs;
+    const direct = await this.#takeDirectFrame(ir, media, sequenceTimeUs, 'export', signal);
     if (direct !== undefined) {
       try {
         return new VideoFrame(direct, {
@@ -1365,7 +1399,7 @@ export class AelionSession implements AelionSessionApi {
     }
     const rendered = await this.#requireRenderer().render({
       ir,
-      timeUs: request.timestampUs,
+      timeUs: sequenceTimeUs,
       source: media,
       mode: 'export',
       preferredBackend: this.#options.preferredBackend ?? 'auto',
@@ -1483,6 +1517,10 @@ export class AelionSession implements AelionSessionApi {
     if (project === undefined) throw unloaded();
     const configuredProcessing = options.audioProcessing ?? projectAudioMastering(project, ir.sequenceId);
     const processing = configuredProcessing === undefined ? undefined : structuredClone(configuredProcessing);
+    const window =
+      options.range === undefined || options.profile.startsWith('still-') ? undefined : exportWindow(ir, options.range);
+    const durationUs = window?.durationUs ?? ir.durationUs;
+    const offsetUs = window?.startUs ?? 0;
     const id = `export-${this.#nextExportJobId.toString()}`;
     this.#nextExportJobId += 1;
     this.#exportJobsStarted += 1;
@@ -1499,10 +1537,10 @@ export class AelionSession implements AelionSessionApi {
         const renderFrame = (request: {
           readonly timestampUs: number;
           readonly durationUs: number;
-        }): Promise<VideoFrame> => this.#renderExportFrame(ir, media, request, signal);
+        }): Promise<VideoFrame> => this.#renderExportFrame(ir, media, request, signal, offsetUs);
         let mastering: Awaited<ReturnType<typeof createMasteredAudioRenderer>> | undefined;
         const requireMastering = async () => {
-          mastering ??= await this.#createExportAudioRenderer(ir, media, processing, signal);
+          mastering ??= await this.#createExportAudioRenderer(ir, media, processing, signal, window);
           return mastering;
         };
         const renderAudio = async (request: {
@@ -1530,6 +1568,7 @@ export class AelionSession implements AelionSessionApi {
               onProgress,
               (await requireMastering()).render,
               { ir, media },
+              window,
             );
             if (options.profile === 'mp4-h264-aac') {
               return await exportFrozenRenderIrMp4(frozen);
@@ -1544,7 +1583,7 @@ export class AelionSession implements AelionSessionApi {
           }
           if (options.profile === 'audio-wav') {
             return await exportWav({
-              durationUs: ir.durationUs,
+              durationUs,
               sampleRate: ir.sampleRate,
               channelCount: channelCountForLayout(ir.channelLayout),
               sink: options.sink,
@@ -1557,7 +1596,7 @@ export class AelionSession implements AelionSessionApi {
           }
           if (options.profile === 'animated-gif') {
             return await exportGif({
-              durationUs: ir.durationUs,
+              durationUs,
               width: ir.width,
               height: ir.height,
               frameRate: ir.frameRate,

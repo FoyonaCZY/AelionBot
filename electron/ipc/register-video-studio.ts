@@ -1,4 +1,4 @@
-// Registers all 13 Video Studio IPC handlers (video:*) against IpcContext.
+// Registers all Video Studio IPC handlers (video:*) against IpcContext.
 import { AppError } from '../../shared/errors';
 import type { IpcContext } from './context';
 
@@ -21,4 +21,10 @@ export function registerVideoStudio(ctx: IpcContext) {
   ctx.handle('videoQuickEdit', (input) => requireVideoStudio(ctx).quickEdit(input));
   ctx.handle('videoProjectFrame', (input) => requireVideoStudio(ctx).renderFrames(input));
   ctx.handle('videoMediaPoster', (input) => requireVideoStudio(ctx).mediaPoster(input));
+  ctx.handle('videoProjectRevision', (id) => requireVideoStudio(ctx).projectRevision(id));
+  ctx.handle('videoEngineState', () => requireVideoStudio(ctx).engineState());
+  ctx.handle('videoAssetFilmstrip', (input) => requireVideoStudio(ctx).assetFilmstrip(input));
+  ctx.handle('videoAssetWaveform', (input) => requireVideoStudio(ctx).assetWaveform(input));
+  ctx.handle('videoPickMedia', () => requireVideoStudio(ctx).pickMedia());
+  ctx.handle('videoChooseExportPath', (input) => requireVideoStudio(ctx).chooseExportPath(input));
 }

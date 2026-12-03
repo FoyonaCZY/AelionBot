@@ -936,11 +936,14 @@ export function computeVisualParameters(
   const safeOutputH = positiveDimension(outputHeight);
   const positionScaleX = safeOutputW / safeProjectW;
   const positionScaleY = safeOutputH / safeProjectH;
+  // Project coordinates run downwards from the top-left, like text and shape boxes and
+  // PreviewCanvasController.toProjectPoint. The transform shaders take Y upwards from the
+  // bottom, so Y, the anchor and the top/bottom crop are turned over here, once.
   return {
     positionX: finite(position.x, safeProjectW / 2) * positionScaleX,
-    positionY: finite(position.y, safeProjectH / 2) * positionScaleY,
+    positionY: (safeProjectH - finite(position.y, safeProjectH / 2)) * positionScaleY,
     anchorX: finite(anchor.x, 0.5),
-    anchorY: finite(anchor.y, 0.5),
+    anchorY: 1 - finite(anchor.y, 0.5),
     scaleX: userScaleX,
     scaleY: userScaleY,
     rotationRad: (finite(evaluated(transform.rotationDeg), 0) * Math.PI) / 180,
@@ -948,9 +951,9 @@ export function computeVisualParameters(
     outputWidth: safeOutputW,
     outputHeight: safeOutputH,
     cropLeft: finite(crop.left, 0),
-    cropTop: finite(crop.top, 0),
+    cropTop: finite(crop.bottom, 0),
     cropRight: finite(crop.right, 0),
-    cropBottom: finite(crop.bottom, 0),
+    cropBottom: finite(crop.top, 0),
     fitMode: fitModeCode(visualRecord.fit),
     projectWidth: safeProjectW,
     projectHeight: safeProjectH,

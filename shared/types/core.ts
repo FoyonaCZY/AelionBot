@@ -605,6 +605,23 @@ export interface AelionAPI {
   videoMediaPoster(
     input: import('./video-studio-types').VideoMediaPosterInput,
   ): Promise<import('./video-studio-types').VideoMediaPosterResult | null>;
+  /** The project's current revision, for cheap change polling. */
+  videoProjectRevision(id: string): Promise<string>;
+  /** Codecs and export formats this device supports. */
+  videoEngineState(): Promise<import('./video-studio-types').VideoEngineState>;
+  videoAssetFilmstrip(
+    input: import('./video-studio-types').VideoAssetFilmstripInput,
+  ): Promise<import('./video-studio-types').VideoFilmstripFrame[]>;
+  videoAssetWaveform(
+    input: import('./video-studio-types').VideoAssetWaveformInput,
+  ): Promise<import('./video-studio-types').VideoAssetWaveform>;
+  /** Lets the person pick media files on this computer; resolves to their paths (empty when cancelled). */
+  videoPickMedia(): Promise<string[]>;
+  /** Asks where to save an export; resolves to the path, or null when cancelled. */
+  videoChooseExportPath(input: {
+    projectId: string;
+    format: import('./video-studio-types').VideoExportFormat;
+  }): Promise<string | null>;
 
   focusPreviewFeedback(): Promise<void>;
   captureWebPreviewMenu(input: { id: string }): Promise<import('../preview/web-preview').PreviewFreezeFrame | null>;
@@ -696,6 +713,8 @@ export interface AelionAPI {
   resumeChat(input: { botId: string; runId: string }): Promise<void>;
   pickAttachments(scope: AttachmentScope): Promise<Attachment[]>;
   prepareAttachmentDrop(input: { scope: AttachmentScope; files: File[] }): Promise<PreparedAttachmentDrop>;
+  /** Where dropped files live on this computer; files with no local path (e.g. dragged from a web page) are left out. */
+  localPathsForFiles(files: File[]): string[];
   prepareAttachmentPaste(scope: AttachmentScope): Promise<{ entries: DroppedAttachment[]; attachments: Attachment[] }>;
   applyAttachmentDrop(input: {
     scope: AttachmentScope;
