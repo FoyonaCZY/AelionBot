@@ -891,13 +891,19 @@ export class VideoStudioService {
     }
   }
 
-  async mediaPoster(input: VideoMediaPosterInput): Promise<VideoMediaPosterResult | null> {
+  /** A still for showing (WebP); `png` asks for a lossless one, for a frame saved as a file. */
+  async mediaPoster(
+    input: VideoMediaPosterInput,
+    options: { png?: boolean } = {},
+  ): Promise<VideoMediaPosterResult | null> {
     const resolved = await this.resolveSourceToToken(input.source);
     const cacheKey =
-      input.timeSec === undefined && (input.maxWidth === undefined || input.maxWidth === 480)
+      input.timeSec === undefined && (input.maxWidth === undefined || input.maxWidth === 480) && !options.png
         ? resolved.cacheKey
         : createHash('sha256')
-            .update(`${resolved.cacheKey}:${input.timeSec ?? 'auto'}:${input.maxWidth ?? 480}`)
+            .update(
+              `${resolved.cacheKey}:${input.timeSec ?? 'auto'}:${input.maxWidth ?? 480}${options.png ? ':png' : ''}`,
+            )
             .digest('hex');
     const cached = this.readPosterCache(cacheKey);
     if (cached) {
@@ -911,6 +917,7 @@ export class VideoStudioService {
         byteLength: resolved.byteLength,
         posterTimeSec: input.timeSec,
         maxPosterWidth: input.maxWidth ?? 480,
+        ...(options.png ? { posterType: 'png' as const } : {}),
       });
       if (!probe.posterDataUrl) return null;
       const result: VideoMediaPosterResult = {
@@ -943,7 +950,7 @@ export class VideoStudioService {
     }
 
     if (edit.action === 'capture_frame') {
-      const poster = await this.mediaPoster({ source, timeSec: edit.timeSec, maxWidth: 1920 });
+      const poster = await this.mediaPoster({ source, timeSec: edit.timeSec, maxWidth: 1920 }, { png: true });
       if (!poster) throw new AppError('video.export_failed', '未能提取视频帧');
       let outputPath: string | undefined;
       if (edit.outputPath) {

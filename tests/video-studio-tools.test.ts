@@ -47,11 +47,14 @@ function makeFakeEngine(
   renderCalls: number;
   exportCalls: number;
   cancelledJobs: string[];
+  /** The poster format each analyzeMedia call asked for (undefined: the engine's WebP). */
+  posterTypes: (string | undefined)[];
 } {
   let analyzeCalls = 0;
   let renderCalls = 0;
   let exportCalls = 0;
   const cancelledJobs: string[] = [];
+  const posterTypes: (string | undefined)[] = [];
 
   return {
     get analyzeCalls() {
@@ -64,6 +67,7 @@ function makeFakeEngine(
       return exportCalls;
     },
     cancelledJobs,
+    posterTypes,
     isReady: () => true,
     capabilities: async () => ({
       supportedExportFormats: ['mp4', 'webm', 'wav', 'gif', 'png'],
@@ -71,6 +75,7 @@ function makeFakeEngine(
     }),
     analyzeMedia: async (payload): Promise<VideoMediaProbe> => {
       analyzeCalls += 1;
+      posterTypes.push(payload.posterType);
       if (opts.analyzeDelayMs) await new Promise((r) => setTimeout(r, opts.analyzeDelayMs));
       return {
         mimeType: payload.mimeType ?? 'video/mp4',
@@ -457,6 +462,11 @@ test('AgentPreviews supports video/audio file extensions and VideoStudioService 
   assert.ok(poster1?.posterDataUrl.startsWith('data:image/png;base64,'));
   assert.equal(poster2?.posterDataUrl, poster1?.posterDataUrl);
   assert.equal(engine.analyzeCalls, 1, 'second mediaPoster call hits cache');
+  assert.deepEqual(
+    engine.posterTypes,
+    [undefined],
+    'posters for showing are left to the engine, which makes small WebP',
+  );
   assert.ok(studio.getCachedMediaMetaForFile(videoFile)?.durationSec === 5);
 
   // 2. quickEdit promote_to_project
@@ -476,6 +486,7 @@ test('AgentPreviews supports video/audio file extensions and VideoStudioService 
   });
   assert.equal(captured.outputPath, frameOut);
   assert.ok(existsSync(frameOut));
+  assert.equal(engine.posterTypes.at(-1), 'png', 'a frame saved as a file is a lossless PNG');
 
   // 4. quickEdit trim & remove_silence
   const trimOut = join(workspace, 'trimmed.mp4');

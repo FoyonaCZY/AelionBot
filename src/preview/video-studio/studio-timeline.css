@@ -1,7 +1,8 @@
 /*
  * The timeline (Timeline.tsx): toolbar, ruler with markers and the in/out range, track headers and lanes, clips,
  * transitions, and the guides a gesture shows. Clips and everything on the ruler are placed by translate from
- * seconds (--s, --d, --at) times the grid's --vs-pps; the playhead by --vs-time on the studio root.
+ * seconds (--s, --d, --at) times the grid's --vs-pps; the playhead by --vs-time, which the clock writes onto the
+ * playhead's own elements.
  */
 .vs-timeline-panel {
   display: flex;

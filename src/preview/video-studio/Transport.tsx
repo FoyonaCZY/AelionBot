@@ -264,9 +264,9 @@ export function MiniScrubber({
       }}
     >
       <span className="vs-mini-track">
-        <span className="vs-mini-fill" />
+        <span className="vs-mini-fill" ref={player.clockRef} />
       </span>
-      <span className="vs-mini-rail">
+      <span className="vs-mini-rail" ref={player.clockRef}>
         <span className="vs-mini-knob" />
       </span>
       {pins.map((pin) => (

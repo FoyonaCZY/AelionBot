@@ -49,6 +49,8 @@ export interface EngineAnalyzeMediaPayload {
   measureLoudness?: boolean;
   posterTimeSec?: number;
   maxPosterWidth?: number;
+  /** Posters are WebP: a photo is a twentieth of its PNG, and transparency stays. A frame saved as a file asks for PNG. */
+  posterType?: 'webp' | 'png';
 }
 
 export interface EngineRenderFramesPayload {
@@ -198,9 +200,10 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-async function bitmapToPngBytes(
+async function bitmapToImageBytes(
   source: ImageBitmap | VideoFrame | OffscreenCanvas,
   maxWidth?: number,
+  type: 'image/png' | 'image/webp' = 'image/png',
 ): Promise<{ bytes: Uint8Array; width: number; height: number }> {
   const srcW =
     source instanceof VideoFrame ? source.displayWidth : source instanceof ImageBitmap ? source.width : source.width;
@@ -213,7 +216,7 @@ async function bitmapToPngBytes(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable');
   ctx.drawImage(source, 0, 0, width, height);
-  const blob = await canvas.convertToBlob({ type: 'image/png' });
+  const blob = await canvas.convertToBlob(type === 'image/webp' ? { type, quality: 0.82 } : { type });
   const bytes = new Uint8Array(await blob.arrayBuffer());
   return { bytes, width, height };
 }
@@ -485,8 +488,9 @@ async function handleAnalyzeMedia(payload: EngineAnalyzeMediaPayload): Promise<V
           transient: true,
         });
         try {
-          const png = await bitmapToPngBytes(frame, payload.maxPosterWidth ?? 480);
-          posterDataUrl = `data:image/png;base64,${bytesToBase64(png.bytes)}`;
+          const type = payload.posterType === 'png' ? 'image/png' : 'image/webp';
+          const poster = await bitmapToImageBytes(frame, payload.maxPosterWidth ?? 480, type);
+          posterDataUrl = `data:${type};base64,${bytesToBase64(poster.bytes)}`;
         } finally {
           frame.close();
         }
@@ -506,7 +510,7 @@ async function handleAnalyzeMedia(payload: EngineAnalyzeMediaPayload): Promise<V
               transient: true,
             });
             try {
-              const png = await bitmapToPngBytes(frame, 240);
+              const png = await bitmapToImageBytes(frame, 240);
               filmstrip.push({
                 timeUs: tUs,
                 dataUrl: `data:image/png;base64,${bytesToBase64(png.bytes)}`,
@@ -609,7 +613,7 @@ async function handleRenderFrames(payload: EngineRenderFramesPayload): Promise<E
       });
       if (payload.contactSheet) {
         bitmapsToClose.push(rendered.bitmap);
-        const png = await bitmapToPngBytes(rendered.bitmap, payload.maxWidth);
+        const png = await bitmapToImageBytes(rendered.bitmap, payload.maxWidth);
         frames.push({
           timeUs,
           dataUrl: `data:image/png;base64,${bytesToBase64(png.bytes)}`,
@@ -619,7 +623,7 @@ async function handleRenderFrames(payload: EngineRenderFramesPayload): Promise<E
         sheetInputs.push({ timeUs, bitmap: rendered.bitmap, width: png.width, height: png.height });
       } else {
         try {
-          const png = await bitmapToPngBytes(rendered.bitmap, payload.maxWidth);
+          const png = await bitmapToImageBytes(rendered.bitmap, payload.maxWidth);
           frames.push({
             timeUs,
             dataUrl: `data:image/png;base64,${bytesToBase64(png.bytes)}`,

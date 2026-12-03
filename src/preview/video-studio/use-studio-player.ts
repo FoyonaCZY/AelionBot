@@ -2,6 +2,10 @@
 // The player reports its time about thirty times a second; between reports the clock runs on by itself once a
 // frame and paints the time straight into the DOM (--vs-time and the timecode labels), so playing never re-renders
 // the timeline. React gets a coarse copy a few times a second through a small store.
+//
+// The clock touches as little as it can. --vs-time goes only on the elements that follow it (clockRef): on the
+// studio root it restyled all of a big project's thousands of elements every frame. Labels change their text node in
+// place (writeText): a new text node makes the app's body:has(...) rules look over the whole page and lay it out.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { VideoProjectDetail } from '../../../shared/types/video-studio-types';
 import type { VideoPlayerDragOverlay, VideoPlayerFrameEvent, VideoPlayerHostCommand } from '../video-player-frame';
@@ -23,16 +27,16 @@ const SHUTTLE_RATES = [1, 2, 4, 8];
 
 export function useStudioPlayer(options: {
   project: VideoProjectDetail | null;
-  rootRef: React.RefObject<HTMLDivElement | null>;
   /** While true (a drag in the timeline) the playhead is not scrolled into view. */
   holdRef: React.RefObject<boolean>;
   onPlayerError: (message: string) => void;
 }) {
-  const { project, rootRef, holdRef } = options;
+  const { project, holdRef } = options;
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const followRef = useRef<() => void>(() => {});
   const labels = useRef(new Set<HTMLElement>());
+  const clocks = useRef(new Set<HTMLElement>());
   const [playing, setPlaying] = useState(false);
   const [rate, setRateState] = useState(1);
   const [volume, setVolume] = useState(1);
@@ -95,26 +99,34 @@ export function useStudioPlayer(options: {
   }, []);
 
   /** Writes a time to everything that shows it, without a render. */
-  const paintTime = useCallback(
-    (timeUs: number) => {
-      timeRef.current = timeUs;
-      const code = formatTimecode(timeUs, fpsRef.current);
-      rootRef.current?.style.setProperty('--vs-time', (timeUs / 1_000_000).toFixed(5));
-      for (const label of labels.current) if (label.textContent !== code) label.textContent = code;
-      // The annotation layer reads the picture's time from here.
-      const surface = surfaceRef.current;
-      const sec = timeUs / 1_000_000;
-      if (surface && !(clock.current.playing && Math.abs(sec - Number(surface.dataset.videoTime)) < 0.03))
-        surface.dataset.videoTime = sec.toFixed(3);
-    },
-    [rootRef],
-  );
+  const paintTime = useCallback((timeUs: number) => {
+    timeRef.current = timeUs;
+    const code = formatTimecode(timeUs, fpsRef.current);
+    const seconds = (timeUs / 1_000_000).toFixed(5);
+    for (const element of clocks.current) element.style.setProperty('--vs-time', seconds);
+    for (const label of labels.current) writeText(label, code);
+    // The annotation layer reads the picture's time from here.
+    const surface = surfaceRef.current;
+    const sec = timeUs / 1_000_000;
+    if (surface && !(clock.current.playing && Math.abs(sec - Number(surface.dataset.videoTime)) < 0.03))
+      surface.dataset.videoTime = sec.toFixed(3);
+  }, []);
+
+  /** An element placed by the playhead's time (var(--vs-time) in its own style). */
+  const clockRef = useCallback((element: HTMLElement | null) => {
+    if (!element) return;
+    clocks.current.add(element);
+    element.style.setProperty('--vs-time', (timeRef.current / 1_000_000).toFixed(5));
+    return () => {
+      clocks.current.delete(element);
+    };
+  }, []);
 
   /** A label element that shows the playhead's timecode. */
   const timeLabelRef = useCallback((element: HTMLElement | null) => {
     if (!element) return;
     labels.current.add(element);
-    element.textContent = formatTimecode(timeRef.current, fpsRef.current);
+    writeText(element, formatTimecode(timeRef.current, fpsRef.current));
     return () => {
       labels.current.delete(element);
     };
@@ -456,6 +468,7 @@ export function useStudioPlayer(options: {
     timeRef,
     coarseTime: coarse.store,
     timeLabelRef,
+    clockRef,
     followRef,
     seek,
     pause,
@@ -473,3 +486,11 @@ export function useStudioPlayer(options: {
 }
 
 export type StudioPlayer = ReturnType<typeof useStudioPlayer>;
+
+/** Sets a label's text by changing its text node in place, without adding a node to the page. */
+export function writeText(element: HTMLElement, text: string): void {
+  const node = element.firstChild;
+  if (node && node.nodeType === Node.TEXT_NODE && !node.nextSibling) {
+    if (node.nodeValue !== text) node.nodeValue = text;
+  } else if (element.textContent !== text) element.textContent = text;
+}

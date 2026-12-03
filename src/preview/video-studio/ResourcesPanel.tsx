@@ -24,7 +24,8 @@ import { EmptyNote } from './fields';
 import { Glyph, type StudioGlyphName } from './glyphs';
 import { EFFECT_LOOKS } from './inspector/EffectsTab';
 import { beginResourceDrag, carriesFiles, endResourceDrag, TEXT_PRESETS, type StudioDragPayload } from './presets';
-import { cssImage, type StudioProjectView } from './studio-context';
+import { cssImage } from './css-image';
+import type { StudioProjectView } from './studio-context';
 import { formatTimecode } from './timecode';
 
 export type ResourceTab = 'media' | 'text' | 'layers' | 'effects' | 'transitions' | 'animations';

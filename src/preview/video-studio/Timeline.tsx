@@ -36,7 +36,7 @@ import { TimelineClip, type ClipOverride, type VisibleWindow } from './TimelineC
 import { TrackHeader, type TrackActions, type TrackHeight } from './TrackHeader';
 import { formatRulerLabel, formatTimecode, frameUs, snapToFrame, US_PER_SEC } from './timecode';
 import type { ApplyEdit } from './use-studio-project';
-import type { CoarseTime } from './use-studio-player';
+import { writeText, type CoarseTime } from './use-studio-player';
 import {
   anchoredScroll,
   fitZoom,
@@ -241,6 +241,8 @@ export interface TimelineProps {
   timeRef: React.RefObject<number>;
   /** Shows the playhead's timecode, painted by the clock. */
   timeLabelRef: (element: HTMLElement | null) => void;
+  /** The playhead's parts, placed by the clock's --vs-time. */
+  clockRef: (element: HTMLElement | null) => void;
   /** True from a press in the timeline to its release: the project is not swapped under a drag. */
   draggingRef: React.RefObject<boolean>;
   followRef: React.RefObject<() => void>;
@@ -482,7 +484,7 @@ export const Timeline = memo(
       const box = element.getBoundingClientRect(),
         base = grid.getBoundingClientRect();
       const x = side === 'left' ? box.left : side === 'right' ? box.right : box.left + box.width / 2;
-      tag.textContent = text;
+      writeText(tag, text);
       tag.style.setProperty('--tag-x', `${x - base.left}px`);
       tag.style.setProperty('--tag-y', `${Math.max(RULER_H, box.top - base.top - 24)}px`);
       tag.dataset.on = '';
@@ -1530,7 +1532,7 @@ export const Timeline = memo(
                     if (hover) delete hover.dataset.on;
                     return;
                   }
-                  hover.textContent = formatTimecode(snapToFrame(timeAt(event.clientX), fps), fps);
+                  writeText(hover, formatTimecode(snapToFrame(timeAt(event.clientX), fps), fps));
                   hover.style.setProperty(
                     '--hx',
                     `${event.clientX - event.currentTarget.getBoundingClientRect().left}px`,
@@ -1595,8 +1597,8 @@ export const Timeline = memo(
                   </span>
                 ))}
                 <span className="vs-ruler-hover" ref={hoverRef} aria-hidden="true" />
-                <span className="vs-ruler-stem" aria-hidden="true" />
-                <span className="vs-playhead-head" aria-hidden="true" />
+                <span className="vs-ruler-stem" ref={props.clockRef} aria-hidden="true" />
+                <span className="vs-playhead-head" ref={props.clockRef} aria-hidden="true" />
                 {pins.map((pin) => (
                   <button
                     key={pin.id}
@@ -1668,7 +1670,7 @@ export const Timeline = memo(
                     }
                   />
                 )}
-                <span className="vs-playhead-line" />
+                <span className="vs-playhead-line" ref={props.clockRef} />
                 <span className="vs-snap-guide" ref={guideRef} />
                 <span className="vs-blade-line" ref={bladeRef} />
                 {dropHint?.lane && dropHint.lane.top >= 0 && (

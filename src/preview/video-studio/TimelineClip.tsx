@@ -8,7 +8,7 @@ import { Icon } from '../../ui/Icon';
 import { Glyph } from './glyphs';
 import { keyframeTimes } from './keyframes';
 import { filmstripCount, frameNear, useFilmstrip, useWaveform, wavePeaks } from './media-cache';
-import { cssImage } from './studio-context';
+import { cssImage } from './css-image';
 import { formatSeconds } from './timecode';
 
 /** A clip's place while a drag that moved it is being saved. */

@@ -81,6 +81,3 @@ export function trackHue(track: VideoTrackSummary): 'visual' | 'overlay' | 'capt
   if (track.kind === 'audio' || track.kind === 'caption') return track.kind;
   return track.role === 'storyline' ? 'visual' : 'overlay';
 }
-
-/** A data or blob URL as a CSS image value. */
-export const cssImage = (url: string) => `url("${url.replace(/["\\\n\r]/g, (char) => encodeURIComponent(char))}")`;

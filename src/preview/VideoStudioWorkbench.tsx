@@ -23,6 +23,7 @@ import { Presence } from '../ui/Presence';
 import { usePreviewRuntime } from './preview-runtime';
 import { previewErrorText } from './preview-utils';
 import { VideoToast } from './video-controls';
+import { retainCssImages } from './video-studio/css-image';
 import { useClaimEscape } from './video-studio/Dialog';
 import {
   adjacentEditPoint,
@@ -135,6 +136,8 @@ export function VideoStudioWorkbench({ projectId, name }: { projectId: string; n
     noticeTimer.current = stay ? undefined : setTimeout(() => setNotice(null), 2600);
   }, []);
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
+  // Posters go into the styles as blob: URLs, kept while the studio is open.
+  useEffect(retainCssImages, []);
   // The player lives with the loaded project; a new revision is handed to it through here.
   const loadRevisionRef = useRef<(project: VideoProjectDetail) => void>(() => {});
   const studio = useStudioProject(projectId, {
@@ -208,7 +211,7 @@ function StudioBody({
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<TimelineHandle>(null);
-  const player = useStudioPlayer({ project, rootRef, holdRef, onPlayerError: notices.setStatusError });
+  const player = useStudioPlayer({ project, holdRef, onPlayerError: notices.setStatusError });
   loadRevisionRef.current = player.loadRevision;
 
   const [mode, setMode] = useState<StudioMode>('timeline');
@@ -1285,6 +1288,7 @@ function StudioBody({
               trackActions={trackActions}
               timeRef={player.timeRef}
               timeLabelRef={player.timeLabelRef}
+              clockRef={player.clockRef}
               draggingRef={holdRef}
               followRef={player.followRef}
               seek={player.seek}
