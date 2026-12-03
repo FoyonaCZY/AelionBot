@@ -719,3 +719,24 @@ test('speech a Bot records while answering a chat app goes out as voice messages
   assert.deepEqual(files, ['问候.mp3', 'speech.mp3']);
   assert.equal(voices.length, 2);
 });
+
+test('a piece whose connection drops is sent again, while errors another try cannot fix fail at once', async (t) => {
+  const access = { protocol: 'openai-audio', baseUrl: 'https://x/v1', key: 'k', model: 'w' } as const;
+  const service = new SpeechService({ speechAccess: () => access });
+  const calls = mockFetch(t, (_call, index) => {
+    if (index === 0) throw new TypeError('fetch failed');
+    return json({ text: '你好' });
+  });
+  const { segments } = await service.transcribeTimeline(wavFile(speechLike(8000, 2, []), 8000), signal());
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    segments.map((segment) => segment.text),
+    ['你好'],
+  );
+
+  const refused = mockFetch(t, () => json({ error: { message: 'bad key' } }, 401));
+  await assert.rejects(service.transcribe(wavFile(speechLike(8000, 2, []), 8000), signal()), {
+    code: 'speech.unauthorized',
+  });
+  assert.equal(refused.length, 1);
+});

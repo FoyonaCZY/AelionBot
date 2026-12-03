@@ -136,7 +136,7 @@ function writeAtomicJson(filePath: string, data: unknown): void {
   renameSync(tmp, filePath);
 }
 
-function sha256File(filePath: string): Promise<{ hash: string; size: number }> {
+export function sha256File(filePath: string): Promise<{ hash: string; size: number }> {
   return new Promise((resolveHash, rejectHash) => {
     const hash = createHash('sha256');
     let size = 0;

@@ -64,7 +64,9 @@ async function send(url: string, init: RequestInit, signal: AbortSignal) {
               ? ['speech.too_large', '音频或文字超过了语音服务的限制']
               : status === 429 || status === 503
                 ? ['speech.busy', '语音服务繁忙，请稍后再试']
-                : ['speech.failed', `语音服务返回 HTTP ${status}`];
+                : status >= 500
+                  ? ['speech.upstream', `语音服务暂时出错（HTTP ${status}）`]
+                  : ['speech.failed', `语音服务返回 HTTP ${status}`];
   throw new AppError(code, detail ? `${text}（${detail}）` : text);
 }
 async function json(response: Response) {

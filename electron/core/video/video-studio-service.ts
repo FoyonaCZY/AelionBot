@@ -35,6 +35,7 @@ import {
 } from '../../../shared/types/video-studio-types';
 import type { EngineAssetRef, EngineCapabilitiesResult } from '../../windows/video-engine-entry';
 import type { VideoEngineBackend } from '../../windows/video-engine-window';
+import { atomicJson } from '../storage/store';
 import { VideoMediaTokenRegistry } from './video-engine-protocol';
 import { recognizeCaptions, type CaptionSpeech, type DecodeAudio } from './video-captions';
 import {
@@ -48,6 +49,7 @@ import {
 } from './video-studio-media';
 import {
   inferMediaKindAndMime,
+  sha256File,
   STANDARD_TRACK_IDS,
   VIDEO_ENGINE_SCHEME,
   VideoProjects,
@@ -61,10 +63,33 @@ interface CachedPosterDiskEntry extends VideoMediaPosterResult {
   accessedAt: number;
 }
 
+/** A copy of an export job with how long it has run and, once it has made some progress, roughly how long is left. */
+function exportJobView(entry: ExportQueueEntry): VideoExportJob {
+  const { job, runningSince } = entry;
+  if (runningSince === undefined) return { ...job };
+  const end = job.endedAt ? Date.parse(job.endedAt) : Date.now();
+  const elapsedSec = Math.max(0, Math.round((end - runningSince) / 1000));
+  const remainingSec =
+    job.status === 'running' && job.progress >= 0.03
+      ? Math.max(0, Math.round((elapsedSec * (1 - job.progress)) / job.progress))
+      : undefined;
+  return { ...job, elapsedSec, ...(remainingSec !== undefined ? { remainingSec } : {}) };
+}
+
+interface ExportIndexEntry {
+  sha256: string;
+  size: number;
+  projectId: string;
+  at: string;
+}
+const MAX_EXPORT_INDEX = 300;
+
 interface ExportQueueEntry {
   job: VideoExportJob;
   request: VideoExportRequest;
   cancelled: boolean;
+  /** When the engine started on it (Date.now()); the time in the queue does not count. */
+  runningSince?: number;
   resolveWait: (job: VideoExportJob) => void;
   promise: Promise<VideoExportJob>;
 }
@@ -154,12 +179,15 @@ export class VideoStudioService {
   private readonly posterDir: string;
   private readonly posterMemory = new Map<string, CachedPosterDiskEntry>();
   private readonly jobs = new Map<string, ExportQueueEntry>();
+  /** Finished video exports by content, so opening one of them in the editor opens its project. */
+  private readonly exportIndexFile: string;
   private readonly queue: ExportQueueEntry[] = [];
   private runningJob?: ExportQueueEntry;
   private cachedCapabilities?: EngineCapabilitiesResult;
   private readonly media: VideoStudioMedia;
 
   constructor(private readonly deps: VideoStudioServiceDeps) {
+    this.exportIndexFile = join(deps.dataDir, 'video-export-index.json');
     this.posterDir = join(deps.dataDir, 'video-posters');
     mkdirSync(this.posterDir, { recursive: true });
     this.media = new VideoStudioMedia({
@@ -284,6 +312,74 @@ export class VideoStudioService {
   deleteProject(id: string): void {
     this.deps.projects.delete(id);
     this.deps.changed?.();
+  }
+
+  private readExportIndex(): ExportIndexEntry[] {
+    try {
+      const entries: unknown = JSON.parse(readFileSync(this.exportIndexFile, 'utf8'));
+      return Array.isArray(entries)
+        ? entries.filter(
+            (entry): entry is ExportIndexEntry =>
+              typeof entry?.sha256 === 'string' &&
+              typeof entry.size === 'number' &&
+              typeof entry.projectId === 'string',
+          )
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private async rememberExport(projectId: string, outputPath: string): Promise<void> {
+    try {
+      const { hash, size } = await sha256File(outputPath);
+      const entries = this.readExportIndex().filter((entry) => entry.sha256 !== hash);
+      atomicJson(
+        this.exportIndexFile,
+        [{ sha256: hash, size, projectId, at: new Date().toISOString() }, ...entries].slice(0, MAX_EXPORT_INDEX),
+      );
+    } catch {
+      // Only a shortcut for reopening the project is lost.
+    }
+  }
+
+  /**
+   * The project a video was exported from, when the file is exactly one of its exports (sizes first, so most files
+   * are never read). A Bot only gets its own projects back.
+   */
+  private async exportedProject(source: VideoMediaSourceRef, botId: string | undefined) {
+    const entries = this.readExportIndex();
+    if (!entries.length) return undefined;
+    let size: number;
+    let digest: () => Promise<string>;
+    if (source.kind === 'attachment') {
+      if (!source.attachmentId || !this.deps.readAttachment) return undefined;
+      const { bytes } = this.deps.readAttachment(source.attachmentId);
+      size = bytes.byteLength;
+      digest = async () => createHash('sha256').update(bytes).digest('hex');
+    } else if (source.kind === 'host' && source.path) {
+      const full = this.deps.resolveHostPath ? this.deps.resolveHostPath(source.path) : resolve(source.path);
+      size = statSync(full).size;
+      digest = async () => (await sha256File(full)).hash;
+    } else if ((source.kind === 'workspace' || source.kind === 'artifact') && source.botId && source.path) {
+      if (!this.deps.readWorkspaceFile) return undefined;
+      const file = await this.deps.readWorkspaceFile(source.botId, source.path);
+      size = file.bytes.byteLength;
+      digest = async () => createHash('sha256').update(file.bytes).digest('hex');
+    } else return undefined;
+    const candidates = entries.filter((entry) => entry.size === size);
+    if (!candidates.length) return undefined;
+    const hash = await digest();
+    for (const entry of candidates) {
+      if (entry.sha256 !== hash) continue;
+      try {
+        const project = this.deps.projects.get(entry.projectId);
+        if (!botId || !project.botId || project.botId === botId) return project;
+      } catch {
+        // The project has since been deleted.
+      }
+    }
+    return undefined;
   }
 
   listExportsForProject(projectId: string): VideoExportJob[] {
@@ -567,7 +663,7 @@ export class VideoStudioService {
 
   exportStatus(jobId: string): VideoExportJob | null {
     const entry = this.jobs.get(jobId);
-    return entry ? { ...entry.job } : null;
+    return entry ? exportJobView(entry) : null;
   }
 
   cancelExport(jobId: string): void {
@@ -575,6 +671,8 @@ export class VideoStudioService {
     if (!entry) return;
     if (entry.job.status === 'completed' || entry.job.status === 'failed' || entry.job.status === 'cancelled') return;
     entry.cancelled = true;
+    // The engine stops at its next frame; until then the job shows it is stopping rather than still exporting.
+    entry.job.stage = 'cancelling';
     if (entry.job.status === 'queued') {
       const idx = this.queue.indexOf(entry);
       if (idx >= 0) this.queue.splice(idx, 1);
@@ -606,6 +704,7 @@ export class VideoStudioService {
     const { job, request } = entry;
     job.status = 'running';
     job.stage = 'preparing';
+    entry.runningSince = Date.now();
     this.deps.changed?.();
 
     try {
@@ -647,7 +746,7 @@ export class VideoStudioService {
               ...(plan.range ? { range: plan.range } : {}),
               onProgress: (evt) => {
                 job.progress = Math.max(0, Math.min(1, evt.progress));
-                job.stage = evt.stage;
+                if (!entry.cancelled) job.stage = evt.stage;
                 this.deps.changed?.();
               },
             });
@@ -659,6 +758,7 @@ export class VideoStudioService {
       job.stage = 'completed';
       job.status = 'completed';
       job.endedAt = new Date().toISOString();
+      if (job.format === 'mp4' || job.format === 'webm') void this.rememberExport(request.projectId, res.outputPath);
 
       if (request.attachToChat && detail.botId && this.deps.importAttachmentForBot) {
         try {
@@ -686,7 +786,7 @@ export class VideoStudioService {
     }
 
     this.deps.changed?.();
-    entry.resolveWait({ ...job });
+    entry.resolveWait(exportJobView(entry));
   }
 
   /** SRT and WebVTT need no engine: the caption clips are written out directly. */
@@ -940,6 +1040,9 @@ export class VideoStudioService {
     const { source, edit } = request;
 
     if (edit.action === 'promote_to_project') {
+      const botId = edit.botId ?? source.botId;
+      const exported = await this.exportedProject(source, botId).catch(() => undefined);
+      if (exported) return { action: 'promote_to_project', project: exported, fromExport: true };
       const project = await this.createProjectFromMedia({
         source,
         ...(edit.title ? { title: edit.title } : {}),

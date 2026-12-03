@@ -109,6 +109,11 @@ export interface MuxedExportProfile {
 type ExportStage = 'initialize' | 'render-video' | 'encode-video' | 'render-audio' | 'encode-audio' | 'finalize';
 
 const MAIN_THREAD_YIELD_INTERVAL_MS = 16;
+/**
+ * Video frames are nearly all of an export's time; the sound after them takes seconds. Progress gives them their share,
+ * so a percentage reads as time: at half the frames the bar no longer shows a quarter.
+ */
+const VIDEO_PROGRESS_SHARE = 0.9;
 const audioEncoderRuntimeSupport = new Map<string, Promise<boolean>>();
 const DEFAULT_SOURCE_COLOR_SPACE = Object.freeze({
   primaries: 'bt709' as const,
@@ -321,9 +326,12 @@ export async function exportMuxed(
     throwIfAborted(options.signal, 'WebM export');
   };
   try {
+    // MP4 fast start writes the whole mdat at finalize, and StreamTarget cuts one write into chunks by recursing once
+    // per chunk: with 64 KiB chunks a five-minute 8 Mbps export (about 5000 chunks) overflowed the worker's stack.
+    // 8 MiB chunks keep even a 4 GiB file to about 500 levels; each chunk is one positioned write to the sink.
     const target = new StreamTarget(sinkBarrier.writable, {
       chunked: true,
-      chunkSize: 64 * 1_024,
+      chunkSize: 8 * 1_024 * 1_024,
     });
     output = new Output({
       format: profile.format,
@@ -394,7 +402,7 @@ export async function exportMuxed(
         frame.close();
       }
       videoFrames += 1;
-      options.onProgress?.(videoFrames / rangedVideoFrames / 2);
+      options.onProgress?.((videoFrames / rangedVideoFrames) * VIDEO_PROGRESS_SHARE);
       await yieldMainThreadWhenDue();
     }
     videoSource.close();
@@ -431,7 +439,12 @@ export async function exportMuxed(
         sample.close();
       }
       audioFrames += frameCount;
-      options.onProgress?.(Math.min(1 - Number.EPSILON, 0.5 + audioFrames / totalAudioFrames / 2));
+      options.onProgress?.(
+        Math.min(
+          1 - Number.EPSILON,
+          VIDEO_PROGRESS_SHARE + (audioFrames / totalAudioFrames) * (1 - VIDEO_PROGRESS_SHARE),
+        ),
+      );
       await yieldMainThreadWhenDue();
     }
     audioSource.close();

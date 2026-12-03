@@ -1,6 +1,6 @@
 // Tool handlers for the 7 AelionSDK Video Studio creative tools.
 import { readFileSync, statSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { AppError } from '../../../../../shared/errors';
 import type {
   VideoAspectPreset,
@@ -217,6 +217,95 @@ function editOperations(raw: unknown[]): VideoEditOperation[] {
   });
 }
 
+const SUBTITLE_FILE_MAX_BYTES = 2 * 1024 * 1024;
+
+/** import_subtitles may name an SRT or VTT file instead of carrying it, so a retry after a conflict costs nothing. */
+async function readSubtitleFiles(context: ToolContext, operations: VideoEditOperation[]) {
+  const { bot, workspace, signal, runId, deps } = context;
+  const read: VideoEditOperation[] = [];
+  for (const op of operations) {
+    const { path, ...rest } = op as VideoEditOperation & { path?: unknown };
+    if (op.op !== 'import_subtitles' || typeof path !== 'string' || !path.trim()) {
+      read.push(op);
+      continue;
+    }
+    const resolved = deps.host
+      ? deps.host.resolveFilePath(path.trim(), workspace)
+      : resolve(workspace || '.', path.trim());
+    if (deps.interactions) {
+      await deps.interactions.permission(
+        bot.id,
+        runId,
+        { operation: 'read_file', reason: '读取字幕文件导入视频项目', path: resolved, tool: 'video_edit' },
+        signal,
+      );
+      signal.throwIfAborted();
+    }
+    let size: number;
+    try {
+      size = statSync(resolved).size;
+    } catch {
+      throw new AppError('video.asset_not_found', `未找到字幕文件：${path}`);
+    }
+    if (size > SUBTITLE_FILE_MAX_BYTES) throw new AppError('video.invalid_operation', '字幕文件不能超过 2 MB');
+    const format = (rest as { format?: string }).format ?? (/\.vtt$/i.test(resolved) ? 'vtt' : 'srt');
+    read.push({ ...rest, format, content: readFileSync(resolved, 'utf8') } as VideoEditOperation);
+  }
+  return read;
+}
+
+/**
+ * Deleting one half of a linked video takes the other half too. The result lists the IDs that went, but a model reading
+ * only what changed misses it (a Bot once lost five shots deleting their sound), so it is said in words.
+ */
+function linkedDeleteWarnings(operations: VideoEditOperation[], before: VideoProjectDetail, after: VideoProjectDetail) {
+  const named = new Set(operations.flatMap((op) => (op.op === 'delete_clip' ? [op.clipId] : [])));
+  if (!named.size) return [];
+  const clips = new Map(before.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const)));
+  const remaining = new Set(after.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+  const warnings: string[] = [];
+  for (const id of named) {
+    const partners = (clips.get(id)?.linkedClipIds ?? []).filter((other) => !named.has(other) && !remaining.has(other));
+    if (!partners.length) continue;
+    const list = partners.map((other) => `${clips.get(other)?.kind ?? 'clip'} ${other}`).join(', ');
+    warnings.push(
+      `Deleting ${id} also deleted its linked ${list} (a video's picture and sound go together). To remove only one, unlink_clip first; add_clip with sound:false places a video without its sound.`,
+    );
+  }
+  return warnings;
+}
+
+/** The job once it finishes, or as it stands after `ms` (or when the run is stopped). */
+async function settledExport(
+  studio: ReturnType<typeof requireVideoStudio>,
+  jobId: string,
+  ms: number,
+  signal: AbortSignal,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+    onAbort = () => resolve(null);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    await Promise.race([studio.waitForExport(jobId), timeout]);
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
+  const job = studio.exportStatus(jobId);
+  if (!job) throw new AppError('video.invalid_operation', `未找到导出任务：${jobId}`);
+  return job;
+}
+
+/** How long a running export has taken and has left, in real seconds: the model has no clock between calls. */
+function exportTiming(job: VideoExportJob): string {
+  if (job.elapsedSec === undefined) return '';
+  return ` for ${job.elapsedSec}s${job.remainingSec !== undefined ? `, about ${job.remainingSec}s left` : ''}`;
+}
+
 /** Exports asked to be attached to the chat that were still running when video_export returned: job ID to Bot ID. */
 const pendingDeliveries = new Map<string, string>();
 
@@ -392,22 +481,24 @@ export const VIDEO_STUDIO_HANDLERS: Record<string, ToolHandler> = {
     if (!Array.isArray(args.operations) || args.operations.length === 0) {
       throw new AppError('video.invalid_operation', 'operations 必须是非空数组');
     }
+    const operations = await readSubtitleFiles(context, editOperations(args.operations));
     const result = await studio.editProject(
       {
         projectId,
         ...(args.expectedRevision !== undefined ? { expectedRevision: String(args.expectedRevision) } : {}),
         ...(typeof args.historyLabel === 'string' ? { historyLabel: args.historyLabel } : {}),
-        operations: editOperations(args.operations),
+        operations,
       },
       signal,
     );
+    const warnings = [...(result.warnings ?? []), ...linkedDeleteWarnings(operations, before, result.project)];
     return {
       projectId,
       revision: result.revision,
       applied: result.applied,
       canUndo: result.project.canUndo,
       ...summarizeEditForModel(before, result.project),
-      ...(result.warnings?.length ? { warnings: result.warnings } : {}),
+      ...(warnings.length ? { warnings } : {}),
     };
   },
 
@@ -497,23 +588,7 @@ export const VIDEO_STUDIO_HANDLERS: Record<string, ToolHandler> = {
       ...(typeof args.rangeEndSec === 'number' ? { rangeEndUs: Math.round(args.rangeEndSec * 1_000_000) } : {}),
     });
 
-    let job = started;
-    if (args.wait !== false) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let onAbort: (() => void) | undefined;
-      const timeoutPromise = new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), 15_000);
-        onAbort = () => resolve(null);
-        signal.addEventListener('abort', onAbort, { once: true });
-      });
-      try {
-        const finished = await Promise.race([studio.waitForExport(started.id), timeoutPromise]);
-        job = finished ?? studio.exportStatus(started.id) ?? started;
-      } finally {
-        clearTimeout(timer);
-        if (onAbort) signal.removeEventListener('abort', onAbort);
-      }
-    }
+    const job = args.wait !== false ? await settledExport(studio, started.id, 15_000, signal) : started;
 
     const unfinished = job.status === 'queued' || job.status === 'running';
     // An export that outlasts the wait is attached when video_export_status first sees it completed.
@@ -525,7 +600,7 @@ export const VIDEO_STUDIO_HANDLERS: Record<string, ToolHandler> = {
       ...(job.status === 'failed' ? { isError: true } : {}),
       ...(unfinished
         ? {
-            message: `Export job ${job.id} is ${job.status}. Poll progress with video_export_status${
+            message: `Export job ${job.id} is ${job.status}${exportTiming(job)}. Check it with video_export_status (waitSec waits for it)${
               attachToChat ? '; the file is attached to your reply once it reports completed' : ''
             }.`,
           }
@@ -535,15 +610,18 @@ export const VIDEO_STUDIO_HANDLERS: Record<string, ToolHandler> = {
     };
   },
 
-  video_export_status: (context) => {
+  video_export_status: async (context) => {
     const studio = requireVideoStudio(context);
     const jobId = requiredText(context.args, 'jobId', 128);
     const existing = studio.exportStatus(jobId);
     if (!existing) throw new AppError('video.invalid_operation', `未找到导出任务：${jobId}`);
     assertBotOwnsProject(studio, context.bot.id, existing.projectId);
+    const waitSec = typeof context.args.waitSec === 'number' ? Math.max(0, Math.min(120, context.args.waitSec)) : 0;
     if (context.args.cancel === true) {
       studio.cancelExport(jobId);
-    }
+      // The engine stops at its next frame: answer with the outcome rather than a job that still says running.
+      await settledExport(studio, jobId, 5_000, context.signal);
+    } else if (waitSec > 0) await settledExport(studio, jobId, waitSec * 1000, context.signal);
     const status = studio.exportStatus(jobId);
     if (!status) throw new AppError('video.invalid_operation', `未找到导出任务：${jobId}`);
     const deliverTo = pendingDeliveries.get(jobId);

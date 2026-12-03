@@ -220,6 +220,7 @@ export function addClip(ctx: EditDraft, op: Op<'add_clip'>, soundPlaced: Readonl
   const soundTrack = ctx.doc.tracks[STANDARD_TRACK_IDS.audioVoice];
   const withSound =
     kind === 'video' &&
+    op.sound !== false &&
     Boolean(probe?.hasAudio) &&
     !soundPlaced.has(op.assetId) &&
     soundTrack?.kind === 'audio' &&

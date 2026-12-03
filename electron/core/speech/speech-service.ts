@@ -47,6 +47,32 @@ const VOICE_MESSAGE_SECONDS = 5 * 60;
 /** AMR voice messages play at most a minute in WeCom, as in WeChat; longer speech goes as several. */
 const AMR_CLIP_SECONDS = 60;
 
+/** Failures another try usually gets past: a service over its limit, a dropped connection, a gateway error. */
+const TRANSIENT_SPEECH_ERRORS = new Set([
+  'speech.busy',
+  'speech.unreachable',
+  'speech.upstream',
+  'speech.bad_response',
+]);
+const SPEECH_RETRY_DELAYS_MS = [1000, 3000];
+
+/**
+ * One piece recognized, tried again after a transient failure. Captions send a long video as many short pieces, and
+ * one dropped connection among them used to lose the whole recognition.
+ */
+async function recognizeSteadily(access: SpeechAccess, wav: Buffer, signal: AbortSignal): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await recognize(access, wav, signal);
+    } catch (error) {
+      const delay = SPEECH_RETRY_DELAYS_MS[attempt];
+      if (signal.aborted || delay === undefined || !TRANSIENT_SPEECH_ERRORS.has((error as AppError).code)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      signal.throwIfAborted();
+    }
+  }
+}
+
 /** Runs `work` over the items with at most `limit` running at once, keeping their order. */
 async function parallel<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>) {
   const results: R[] = Array.from({ length: items.length });
@@ -101,16 +127,7 @@ export class SpeechService {
     if (!samples.length) return { text: '', seconds: 0 };
     const pieces = speechPieces(samples, sampleRate, SPEECH_LIMITS[access.protocol].pieceSeconds);
     const texts = await parallel(pieces, PARALLEL, async ([start, end]) => {
-      const wav = wavFile(samples.subarray(start, end), sampleRate);
-      try {
-        return await recognize(access, wav, signal);
-      } catch (error) {
-        // A moment over a concurrency limit usually clears on a second try.
-        if (signal.aborted || (error as AppError).code !== 'speech.busy') throw error;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        signal.throwIfAborted();
-        return recognize(access, wav, signal);
-      }
+      return recognizeSteadily(access, wavFile(samples.subarray(start, end), sampleRate), signal);
     });
     const text =
       pieces.length === 1
@@ -147,15 +164,7 @@ export class SpeechService {
     const ranges = speechSegments(samples, sampleRate, { ...options, maxSeconds });
     if (!ranges.length) return { segments: [], text: '', seconds };
     const texts = await parallel(ranges, PARALLEL, async ([start, end]) => {
-      const wav = wavFile(samples.subarray(start, end), sampleRate);
-      try {
-        return await recognize(access, wav, signal);
-      } catch (error) {
-        if (signal.aborted || (error as AppError).code !== 'speech.busy') throw error;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        signal.throwIfAborted();
-        return recognize(access, wav, signal);
-      }
+      return recognizeSteadily(access, wavFile(samples.subarray(start, end), sampleRate), signal);
     });
     const segments: SpeechTimelineSegment[] = [];
     for (let index = 0; index < ranges.length; index++) {

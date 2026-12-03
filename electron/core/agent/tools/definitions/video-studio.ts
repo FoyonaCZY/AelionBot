@@ -162,8 +162,8 @@ const OPERATIONS = [
   'redo',
 ];
 
-const VIDEO_EDIT_DESCRIPTION = `Edit a Video Studio project; all operations apply as one undo step. Pass expectedRevision from the last result. Times are integer microseconds (1 s = 1000000) on the timeline; keyframe timeUs and ramp atUs count from the clip's start. A video's picture and sound are linked: moves, trims, splits, deletes, speed, slip and freeze apply to both (unlink_clip to edit one alone). style = text style; clipStyle = a clip's picture. The result lists only changed clips; video_project_inspect shows everything.
-Ops: add_clip (mode insert|overwrite), move_clip, trim_clip, split_clip, delete_clip, duplicate_clip, replace_asset, slip_clip (deltaUs>0 shows later media), roll_edit (edge, deltaUs moves the cut), slide_clip (deltaUs moves the clip between its neighbours), delete_range (ripple closes the gap), insert_gap, set_speed (rate 0.05–16, reverse, ramp [{atUs,rate}] or null, preservePitch, keepDuration), freeze_frame (atUs, durationUs), add_text, update_text, import_subtitles, auto_captions (recognizes a clip's or track's speech into captions), set_transition (preset null removes), set_effect (effectId picks one; remove), reorder_effect, set_keyframes (property; effect needs effectId+param; [] removes), set_animation (in/out/loop, null removes), add_layer/update_layer, set_mask (sourceClipId null removes), set_clip_style (clipStyle, gainDb, pan, fades, enabled, name), link_clips, unlink_clip, add_track/update_track/remove_track, add_marker/update_marker/remove_marker, set_project, rename_asset, remove_asset, remove_silence, auto_duck, normalize_loudness, snap_to_beats, undo, redo.
+const VIDEO_EDIT_DESCRIPTION = `Edit a Video Studio project; all operations apply as one undo step. Pass expectedRevision from the last result. Times are integer microseconds (1 s = 1000000) on the timeline; keyframe timeUs and ramp atUs count from the clip's start. A video's picture and sound are linked: moves, trims, splits, deletes, speed, slip and freeze apply to both (unlink_clip to edit one alone; add_clip sound:false places a video without its sound). style = text style; clipStyle = a clip's picture. The result lists only changed clips; video_project_inspect shows everything.
+Ops: add_clip (mode insert|overwrite), move_clip, trim_clip, split_clip, delete_clip, duplicate_clip, replace_asset, slip_clip (deltaUs>0 shows later media), roll_edit (edge, deltaUs moves the cut), slide_clip (deltaUs moves the clip between its neighbours), delete_range (ripple closes the gap), insert_gap, set_speed (rate 0.05–16, reverse, ramp [{atUs,rate}] or null, preservePitch, keepDuration), freeze_frame (atUs, durationUs), add_text, update_text, import_subtitles (content, or path of an SRT/VTT file), auto_captions (recognizes a clip's or track's speech into captions), set_transition (preset null removes), set_effect (effectId picks one; remove), reorder_effect, set_keyframes (property; effect needs effectId+param; [] removes), set_animation (in/out/loop, null removes), add_layer/update_layer, set_mask (sourceClipId null removes), set_clip_style (clipStyle, gainDb, pan, fades, enabled, name), link_clips, unlink_clip, add_track/update_track/remove_track, add_marker/update_marker/remove_marker, set_project, rename_asset, remove_asset, remove_silence, auto_duck, normalize_loudness, snap_to_beats, undo, redo.
 Effect params: ${EFFECT_PARAMS}; others take intensity 0–1.`;
 
 export const VIDEO_STUDIO_TOOLS: ToolDefinition[] = [
@@ -255,6 +255,11 @@ export const VIDEO_STUDIO_TOOLS: ToolDefinition[] = [
               description: 'add_clip: video|audio|image; add_track: visual|audio|caption',
             },
             mode: { type: 'string', enum: ['insert', 'overwrite'] },
+            sound: { type: 'boolean', description: 'add_clip of a video: false places the picture without its sound' },
+            path: {
+              type: 'string',
+              description: 'import_subtitles: an SRT or VTT file on the host, instead of content',
+            },
             startUs: integer(0),
             endUs: integer(0),
             durationUs: integer(1),
@@ -448,10 +453,16 @@ export const VIDEO_STUDIO_TOOLS: ToolDefinition[] = [
   ),
   tool(
     'video_export_status',
-    'Check progress/status of a Video Studio export job or cancel a queued/running export.',
+    'Check a Video Studio export job (status, progress, elapsedSec and remainingSec in real seconds) or cancel it.',
     {
       jobId: { type: 'string', description: 'Export job ID returned by video_export' },
       cancel: { type: 'boolean', description: 'Set true to cancel the export job' },
+      waitSec: {
+        type: 'integer',
+        minimum: 0,
+        maximum: 120,
+        description: 'Wait up to this many seconds for the job to finish before answering, instead of polling often',
+      },
     },
     ['jobId'],
   ),

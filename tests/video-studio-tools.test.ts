@@ -26,7 +26,7 @@ import { VideoMediaTokenRegistry } from '../electron/core/video/video-engine-pro
 import { VideoStudioService } from '../electron/core/video/video-studio-service';
 import type { VideoEngineBackend } from '../electron/windows/video-engine-window';
 import type { VmController } from '../electron/core/vm/vm';
-import { answer, tempDir } from './helpers';
+import { answer, tempDir, until } from './helpers';
 
 const SAMPLE_PNG = Buffer.from(
   '89504e470d0a1a0a0000000d4948445200000004000000040806000000a9f19e7e0000001449444154789c6360c00f000000ffff030000050001a5c1d7e40000000049454e44ae426082',
@@ -618,8 +618,8 @@ test('Video Studio tools enforce cross-bot isolation, host permission checks, an
     () => Promise.resolve(VIDEO_STUDIO_HANDLERS.video_export!(makeCtx(botB, { projectId: projA.id, format: 'mp4' }))),
     (err: unknown) => err instanceof AppError && err.code === 'video.project_not_found',
   );
-  assert.throws(
-    () => VIDEO_STUDIO_HANDLERS.video_export_status!(makeCtx(botB, { jobId: exportJobA.id })),
+  await assert.rejects(
+    async () => VIDEO_STUDIO_HANDLERS.video_export_status!(makeCtx(botB, { jobId: exportJobA.id })),
     (err: unknown) => err instanceof AppError && err.code === 'video.project_not_found',
   );
   await assert.rejects(
@@ -1194,4 +1194,148 @@ test('video_edit offers every operation and catalog preset, and answers with onl
   >;
   assert.equal(full.markers.length, 1);
   assert.ok(full.tracks.find((track: { id: string }) => track.id === 'video-main').clips[0].linkedClipIds);
+});
+
+test('what tripped a Bot cutting a drama: picture-only videos, linked deletes, subtitle files, export timing, reopening an export', async (t) => {
+  const dir = tempDir(t, 'aelion-vid-drama-');
+  const workspace = join(dir, 'workspace');
+  mkdirSync(workspace, { recursive: true });
+  const shot = join(workspace, 'shot.mp4');
+  writeFileSync(shot, Buffer.from('shot-bytes'));
+  writeFileSync(
+    join(workspace, 'lines.srt'),
+    '1\n00:00:00,500 --> 00:00:02,000\n本人李明\n\n2\n00:00:02,500 --> 00:00:04,000\n从明天起\n',
+  );
+
+  const store = new Store(dir);
+  t.after(() => store.close());
+  const bot = store.createBot('导演', 'director');
+  const engine = makeFakeEngine();
+  const studio = new VideoStudioService({
+    dataDir: dir,
+    projects: new VideoProjects({ workspaceRoot: () => workspace }),
+    engine,
+    mediaTokens: new VideoMediaTokenRegistry(),
+    imageDir: join(dir, 'screenshots'),
+  });
+  const permissions: Array<{ operation: string; path?: string }> = [];
+  const ctx = (args: Record<string, unknown>): ToolContext =>
+    ({
+      bot,
+      args,
+      runId: 'run-drama',
+      workspace,
+      signal: new AbortController().signal,
+      deps: {
+        store,
+        videoStudio: studio,
+        interactions: {
+          permission: async (_bot: string, _run: string, request: { operation: string; path?: string }) => {
+            permissions.push(request);
+          },
+        },
+        changed: () => {},
+      },
+    }) as unknown as ToolContext;
+  type EditAnswer = {
+    revision: string;
+    changedClips: Array<{ id: string; trackId: string; kind: string }>;
+    removedClipIds?: string[];
+    warnings?: string[];
+  };
+  const edit = async (projectId: string, revision: string, operations: unknown[]) =>
+    (await VIDEO_STUDIO_HANDLERS.video_edit!(ctx({ projectId, expectedRevision: revision, operations }))) as EditAnswer;
+
+  const project = studio.createProject({ botId: bot.id, title: '我把自己优化了' });
+  const { asset, project: withAsset } = await studio.importAsset({
+    projectId: project.id,
+    source: { kind: 'host', path: shot },
+  });
+  assert.equal(asset.hasAudio, true);
+
+  // A video placed without its sound brings only the picture.
+  const silent = await edit(project.id, withAsset.revision, [
+    { op: 'add_clip', clipId: 'quiet', assetId: asset.id, startUs: 0, sound: false },
+  ]);
+  assert.deepEqual(
+    silent.changedClips.map((clip) => [clip.id, clip.trackId]),
+    [['quiet', 'video-main']],
+  );
+
+  // Deleting the sound of a linked video takes the picture too, and the result says so in words.
+  const placed = await edit(project.id, silent.revision, [
+    { op: 'add_clip', clipId: 'loud', assetId: asset.id, startUs: 5_000_000 },
+  ]);
+  const sound = placed.changedClips.find((clip) => clip.trackId === 'audio-voice');
+  assert.ok(sound);
+  const deleted = await edit(project.id, placed.revision, [{ op: 'delete_clip', clipId: sound.id }]);
+  assert.deepEqual(deleted.removedClipIds?.sort(), ['loud', sound.id].sort());
+  assert.match(deleted.warnings?.join('\n') ?? '', /also deleted its linked video loud.*unlink_clip.*sound:false/s);
+
+  // Subtitles can come from a file, so a retry need not carry them again; reading it asks like any file read.
+  const subtitled = await edit(project.id, deleted.revision, [{ op: 'import_subtitles', path: 'lines.srt' }]);
+  assert.deepEqual(subtitled.changedClips.filter((clip) => clip.trackId === 'captions').length, 2);
+  assert.deepEqual(permissions.at(-1), {
+    operation: 'read_file',
+    reason: '读取字幕文件导入视频项目',
+    path: join(workspace, 'lines.srt'),
+    tool: 'video_edit',
+  });
+
+  // A running export reports real seconds, waits when asked, and a cancel answers with the outcome.
+  let release!: () => void;
+  const cancelled = new Set<string>();
+  engine.exportProjectToFile = async (request) => {
+    request.onProgress?.({ jobId: request.jobId, progress: 0.25, stage: 'encoding' });
+    await new Promise<void>((resolve) => (release = resolve));
+    if (cancelled.has(request.jobId)) throw new Error('Export cancelled');
+    mkdirSync(join(request.outputPath, '..'), { recursive: true });
+    writeFileSync(request.outputPath, Buffer.from(`export of ${request.jobId}`));
+    return { negotiatedFormat: 'mp4', negotiatedCodec: 'h264/aac', bytesWritten: 20, outputPath: request.outputPath };
+  };
+  engine.cancelExport = (jobId) => {
+    cancelled.add(jobId);
+    release();
+  };
+  type ExportAnswer = {
+    job: { id: string; status: string; elapsedSec?: number; remainingSec?: number; outputPath?: string };
+  };
+  const first = (await VIDEO_STUDIO_HANDLERS.video_export!(
+    ctx({ projectId: project.id, format: 'mp4', wait: false }),
+  )) as ExportAnswer & { message: string };
+  await until(() => studio.exportStatus(first.job.id)?.progress === 0.25);
+  const running = (await VIDEO_STUDIO_HANDLERS.video_export_status!(ctx({ jobId: first.job.id }))) as ExportAnswer;
+  assert.equal(running.job.status, 'running');
+  assert.equal(typeof running.job.elapsedSec, 'number');
+  assert.equal(typeof running.job.remainingSec, 'number');
+  const stopped = (await VIDEO_STUDIO_HANDLERS.video_export_status!(
+    ctx({ jobId: first.job.id, cancel: true }),
+  )) as ExportAnswer;
+  assert.equal(stopped.job.status, 'cancelled');
+
+  const second = (await VIDEO_STUDIO_HANDLERS.video_export!(
+    ctx({ projectId: project.id, format: 'mp4', wait: false }),
+  )) as ExportAnswer;
+  await until(() => studio.exportStatus(second.job.id)?.progress === 0.25);
+  setTimeout(() => release(), 50);
+  const waited = (await VIDEO_STUDIO_HANDLERS.video_export_status!(
+    ctx({ jobId: second.job.id, waitSec: 10 }),
+  )) as ExportAnswer;
+  assert.equal(waited.job.status, 'completed');
+
+  // Opening that export in the editor opens its project; any other video still starts a new one.
+  const output = waited.job.outputPath!;
+  await until(() => existsSync(join(dir, 'video-export-index.json')));
+  const reopened = await studio.quickEdit({
+    source: { kind: 'host', path: output },
+    edit: { action: 'promote_to_project' },
+  });
+  assert.equal(reopened.fromExport, true);
+  assert.equal(reopened.project?.id, project.id);
+  const fresh = await studio.quickEdit({
+    source: { kind: 'host', path: shot },
+    edit: { action: 'promote_to_project' },
+  });
+  assert.equal(fresh.fromExport, undefined);
+  assert.notEqual(fresh.project?.id, project.id);
 });

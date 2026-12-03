@@ -393,6 +393,10 @@ export interface VideoExportJob {
   negotiatedCodec?: string;
   startedAt: string;
   endedAt?: string;
+  /** Seconds since the engine started on it (time waiting in the queue left out). */
+  elapsedSec?: number;
+  /** A running export's estimate of the seconds left, from its progress so far. */
+  remainingSec?: number;
 }
 
 export interface VideoProjectDetail extends VideoProjectSummary {
@@ -465,6 +469,8 @@ export type VideoEditOperation =
       rate?: number;
       /** insert pushes later clips on the track (and its linked tracks) to make room; overwrite replaces what is there. */
       mode?: 'insert' | 'overwrite';
+      /** A video with sound brings it onto the voice track, linked to the picture; false places the picture alone. */
+      sound?: boolean;
     }
   | {
       op: 'move_clip';
@@ -932,6 +938,8 @@ export interface VideoQuickEditResult {
   attachmentId?: string;
   posterDataUrl?: string;
   project?: VideoProjectDetail;
+  /** promote_to_project: the video is an export of this existing project, which was opened instead of a new one. */
+  fromExport?: boolean;
   job?: VideoExportJob;
   removedSec?: number;
 }
