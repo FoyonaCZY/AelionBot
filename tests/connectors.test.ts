@@ -402,6 +402,11 @@ test('connector messages run the Bot and its answer goes back; desktop input in 
   // Written from the app, it is the owner again, whoever spoke before, and the reply is read in the app.
   assert.match(requests[3], /\\"displayName\\":\\"老板\\"/);
   assert.doesNotMatch(requests[3], /This chat runs in/);
+  // The IM chat is offered the same tools as the app.
+  const toolNames = (request: string) =>
+    (JSON.parse(request)[1] as Array<{ function: { name: string } }>).map((tool) => tool.function.name);
+  assert.ok(toolNames(requests[2]).includes('plan_update'));
+  assert.deepEqual(toolNames(requests[2]), toolNames(requests[3]));
 });
 
 test('approvals of connector runs go to the owner as cards; only the owner decides', async (t) => {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Skill } from '../shared/types/core';
-import { IM_CHAT_SKILL_TOKENS, skillCatalog } from '../electron/core/extensions/skill-catalog';
+import { skillCatalog } from '../electron/core/extensions/skill-catalog';
 import { contextBudget, textTokens } from '../electron/core/context/context-budget';
 
 const skill = (id: string, botId?: string): Skill => ({
@@ -51,15 +51,4 @@ test('an empty catalog still permits the Agent to decide that nothing is worth s
   assert.equal(catalog.complete, true);
   assert.equal(catalog.total, 0);
   assert.match(catalog.prompt, /允许什么都不保存/);
-});
-
-test('a smaller budget keeps the Bot’s own skills and lists fewer shared ones', () => {
-  const entries = [skill('own', 'a'), ...Array.from({ length: 80 }, (_, index) => skill(`shared-${index}`))];
-  const library = { list: () => entries, autoManaged: () => false };
-  const full = skillCatalog(library, 'a', 1000000, 'foreground'),
-    chat = skillCatalog(library, 'a', 1000000, 'foreground', IM_CHAT_SKILL_TOKENS);
-  assert.ok(chat.listed < full.listed);
-  assert.ok(textTokens(chat.prompt) <= IM_CHAT_SKILL_TOKENS);
-  assert.equal(rows(chat.prompt)[0].id, 'own');
-  assert.equal(chat.complete, false);
 });

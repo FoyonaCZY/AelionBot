@@ -79,11 +79,8 @@ const VAULT =
   '\n- Before asking the user to log in or enter personal info, check the Vault catalog in context or call vault_list. Blind-inject entries with {{vault:<slug>.<field>}} (or {{vault:<slug>.totp}} for 2FA codes), only in computer/host_computer inputs (prefer batches that fill and submit together), exec_command vaultEnv/vaultFiles, python_execute vaultEnv, or MCP tool arguments.' +
   '\n- If required credentials are missing, call vault_request (interactive runs) to show a secure encrypted form. When the user shares details in chat to reuse later, save them with vault_save instead of memory; the sensitive values are scrubbed afterwards.';
 /** An IM chat: who reads the replies, and how its messages are marked. */
-const imChat = (chat: { platform: string; group: boolean }, deferred: string[]) =>
-  `\nThis chat runs in ${chat.platform}${chat.group ? ', in a group where every member sees your replies' : ''}. People read your replies there, not on this computer's screen; each of their messages starts with [${chat.platform}${chat.group ? '群聊' : ''} · sender]. Replies arrive as plain text, one message each, so put everything in the final reply rather than adding to it afterwards.` +
-  (deferred.length
-    ? ` Tools for ${deferred.join(', ')} are not listed here: load them with tool_search when a request needs them.`
-    : '');
+const imChat = (chat: { platform: string; group: boolean }) =>
+  `\nThis chat runs in ${chat.platform}${chat.group ? ', in a group where every member sees your replies' : ''}. People read your replies there, not on this computer's screen; each of their messages starts with [${chat.platform}${chat.group ? '群聊' : ''} · sender]. Replies arrive as plain text, one message each, so put everything in the final reply rather than adding to it afterwards.`;
 export interface HarnessPromptOptions {
   botId: string;
   hostedWebSearch: boolean;
@@ -121,8 +118,8 @@ export interface HarnessPromptOptions {
   vault?: boolean;
   privateMessage: boolean;
   /**
-   * The conversation is an IM chat through a connector: its people read replies in the IM app, and only conversation
-   * tools are listed upfront, so the long guides to the others are left out.
+   * The conversation is an IM chat through a connector: its people read replies in the IM app, so visual fences and
+   * request_user_input, which only the app shows, are left out. Its tools and their guides are the app's.
    */
   imChat?: { platform: string; group: boolean };
 }
@@ -132,21 +129,11 @@ export function harnessInstructions(options: HarnessPromptOptions) {
   // Headless runs hide every VM tool (computer, VM files, python, attachment_save, skill_materialize).
   const vm = !options.headless;
   const chat = options.imChat;
-  // In an IM chat these tools wait for tool_search (IM_CHAT_DEFERRED_TOOLS), and so do their guides.
-  const deferred = [
-    ...(options.hostComputer ? ["this computer's apps (host_computer)"] : []),
-    ...(options.browser ? ["the user's browser (browser)"] : []),
-    ...(options.computer && vm ? ['the work computer (computer)'] : []),
-    ...(options.videoStudio ? ['Video Studio'] : []),
-    ...(options.preview ? ['previews'] : []),
-    ...(options.design ? ['design tasks'] : []),
-    'file editing and plans',
-  ];
   let text = BASE;
   if (vm) text += workComputer(options.botId);
   if (options.host) text += LOCAL_REFERENCES;
   if (options.video) text += VIDEO;
-  if (options.videoStudio && !chat) text += VIDEO_STUDIO;
+  if (options.videoStudio) text += VIDEO_STUDIO;
   text += attachments(vm) + toolExecution(vm);
   text +=
     '\nLess frequent tools and MCP tools may not be listed: find them with tool_search, which makes matches callable from the next turn, or call tools.TOOL_NAME(arguments) inside code_exec; permission checks still apply. Use apply_patch for edits across files; a shell command whose body is an apply_patch document is applied as a patch instead of being executed. ' +
@@ -164,26 +151,24 @@ export function harnessInstructions(options: HarnessPromptOptions) {
     'Use view_image to inspect generated host images.';
   text += hostInspection(vm);
   if (options.scheduling) text += scheduling(options.scheduling);
-  if (!chat) {
-    if (options.computer && vm) text += COMPUTER_USE;
-    if (options.hostComputer) text += hostComputerUse(process.platform === 'darwin');
-    if (options.browser) text += BROWSER_USE;
-  }
+  if (options.computer && vm) text += COMPUTER_USE;
+  if (options.hostComputer) text += hostComputerUse(process.platform === 'darwin');
+  if (options.browser) text += BROWSER_USE;
   if (options.integrations) text += integrations(vm);
   if (options.headless) text += HEADLESS;
   if (options.host) text += HOST_OPERATIONS;
-  if (options.userControl && vm && !chat) text += USER_CONTROL;
+  if (options.userControl && vm) text += USER_CONTROL;
   if (options.peers) text += PEERS;
   if (options.groups) text += GROUPS;
   if (options.chatPin) text += CHAT_PIN;
   if (options.richReplies && !chat) text += RICH_REPLIES;
   if (options.history) text += HISTORY;
-  if (!chat) text += PLANNING;
-  if (options.preview && !chat) text += openPreview(vm);
-  if (options.design && !chat) text += DESIGN_CAPABILITY;
+  text += PLANNING;
+  if (options.preview) text += openPreview(vm);
+  if (options.design) text += DESIGN_CAPABILITY;
   text += MEMORY_OWNERSHIP;
   if (options.vault) text += VAULT;
   if (options.privateMessage) text += PRIVATE_MESSAGE;
-  if (chat) text += imChat(chat, deferred);
+  if (chat) text += imChat(chat);
   return text;
 }

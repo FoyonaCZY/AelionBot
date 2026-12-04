@@ -72,7 +72,7 @@ import { groupProtocolTool } from '../group/group-protocol-tools';
 import { chatInputText, validateChatInput } from './chat-input';
 import { CONNECTOR_PLATFORM_NAMES, connectorSenderLabel } from '../../../shared/types/connector-types';
 import { ReplyStreams, type StreamTarget } from './reply-streams';
-import { IM_CHAT_SKILL_TOKENS, skillCatalog } from '../extensions/skill-catalog';
+import { skillCatalog } from '../extensions/skill-catalog';
 import { Attachments } from '../attachments/attachments';
 import { hostedGeneratedImages } from '../tools/hosted-tools';
 import { ContentPolicyError, quarantinePolicyContext } from '../model/model-content-policy';
@@ -130,7 +130,6 @@ import {
   CORE_ACTIVE_TOOLS,
   EXECUTION_RECOVERY_TOOLS,
   VIDEO_STUDIO_TOOLS,
-  deferredMcpPromptNote,
   extractHistoryToolNames,
   selectModelTools,
   usesDeferredToolLoading,
@@ -1402,8 +1401,6 @@ export class Harness {
               botId,
               this.store.modelFor(botId).contextTokens,
               options.groupOrigin ? 'read-only' : 'foreground',
-              // An IM chat lists the Bot's own skills and a few shared ones; skills_list finds the rest.
-              imChat ? IM_CHAT_SKILL_TOKENS : undefined,
             ).prompt,
           },
           ...(mcpOffer.prompt ? [{ role: 'system' as const, content: mcpOffer.prompt }] : []),
@@ -2348,11 +2345,10 @@ export class Harness {
     if (!this.integrations || !offered || this.disabledTools.has('mcp_call')) return { tools: [], prompt: '' };
     const capacity = this.store.modelFor(botId).contextTokens,
       compact = capacity < COMPACT_CONTEXT_THRESHOLD && !privateSession;
-    const offer = this.integrations.mcp.context({
+    return this.integrations.mcp.context({
       maxTools: compact ? 0 : Math.max(0, Math.min(60, 120 - builtIn)),
       maxTokens: compact ? 0 : Math.min(12000, Math.floor(contextBudget(capacity).input * 0.1)),
     });
-    return compact ? offer : { ...offer, prompt: deferredMcpPromptNote(offer.prompt, offer.tools.length) };
   }
   /**
    * Where the message a run answers came from, when that is an IM chat: its people read the reply in the IM app. A
@@ -2495,7 +2491,6 @@ export class Harness {
       privateSession: Boolean(privateSessionId),
       groupOrigin: Boolean(options.groupOrigin),
       planning: work.forRun(run)?.status === 'planning',
-      imChat: Boolean(this.imChat(run)),
       designBound: Boolean(this.design?.session(run)),
       hasVideoProjects: Boolean(!this.headless && this.videoStudio?.hasProjectsForBot(botId)),
       scheduledRun: Boolean(loading.scheduledRun),

@@ -12,9 +12,6 @@ import { Harness, TOOLS } from '../electron/core/agent/harness';
 import {
   COMPACT_TOOLS,
   CORE_ACTIVE_TOOLS,
-  EAGER_MCP_TOOL_THRESHOLD,
-  IM_CHAT_DEFERRED_TOOLS,
-  VIDEO_STUDIO_TOOLS,
   extractHistoryToolNames,
   selectModelTools,
 } from '../electron/core/agent/tool-loading';
@@ -39,7 +36,7 @@ const readBody = (request: IncomingMessage) =>
 const writeJson = (response: ServerResponse, value: unknown) =>
   response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
 
-/** A local MCP server exposing 6 tools (above EAGER_MCP_TOOL_THRESHOLD) so native MCP tools are deferred initially. */
+/** A local MCP server exposing 6 tools. */
 async function trackerMcpServer(t: test.TestContext) {
   const calls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
   const tools = [
@@ -246,7 +243,7 @@ test('tool_search activates matched built-in deferred tools into modelTools on t
   );
 });
 
-test('connected MCP servers above threshold are deferred and tool_search activates matched mcp__* tools natively', async (t) => {
+test('the tools of a connected MCP server are listed from the first turn and called natively', async (t) => {
   const remote = await trackerMcpServer(t);
   const root = tempDir(t, 'aelion-deferred-mcp-');
   const paths = {
@@ -269,43 +266,17 @@ test('connected MCP servers above threshold are deferred and tool_search activat
   await integrations.refresh();
   await integrations.mcp.warm();
   assert.equal(integrations.snapshot().servers[0].status, 'connected');
-  assert.ok((integrations.snapshot().servers[0].toolCount || 0) > EAGER_MCP_TOOL_THRESHOLD);
 
   const offeredPerTurn: string[][] = [];
   let turn1System = '';
-  let turn = 0;
-
   const model = {
     complete: async (messages: WireMessage[], tools: ToolDefinition[]): Promise<Completion> => {
       offeredPerTurn.push(tools.map((tool) => tool.function.name));
-      turn++;
-      if (turn === 1) {
+      if (offeredPerTurn.length === 1) {
         turn1System = messages
           .filter((message) => message.role === 'system')
           .map((message) => message.content || '')
           .join('\n');
-        assert.ok(
-          !offeredPerTurn[0].some((name) => name.startsWith('mcp__tracker__')),
-          'native MCP tools above threshold are deferred on turn 1',
-        );
-        assert.match(turn1System, /按需加载/);
-        return {
-          content: '',
-          finishReason: 'tool_calls',
-          calls: [call('tool_search', { query: 'tracker issue', limit: 3 })],
-        };
-      }
-      if (turn === 2) {
-        const result = JSON.parse(messages.filter((m) => m.role === 'tool').at(-1)!.content!).result;
-        assert.ok(result.activated.includes('mcp__tracker__search_issues'));
-        // No duplicate builtin entry for native MCP tools.
-        assert.ok(result.tools.every((item: { source: string; name: string }) => !item.name.startsWith('mcp__')));
-        assert.ok(offeredPerTurn[1].includes('mcp__tracker__search_issues'), 'matched MCP tool activated natively');
-        assert.ok(!offeredPerTurn[1].includes('mcp__tracker__merge_pr'), 'unmatched MCP tool remains deferred');
-        // Native MCP tools stay after built-in tools in canonical order.
-        const mcpStart = offeredPerTurn[1].findIndex((name) => name.startsWith('mcp__'));
-        assert.ok(mcpStart > 0);
-        assert.ok(offeredPerTurn[1].slice(mcpStart).every((name) => name.startsWith('mcp__')));
         return {
           content: '',
           finishReason: 'tool_calls',
@@ -324,30 +295,13 @@ test('connected MCP servers above threshold are deferred and tool_search activat
   assert.equal(store.data.runs[0].status, 'completed', store.data.runs[0].error || '');
   assert.deepEqual(remote.calls, [{ name: 'search_issues', arguments: { query: 'login bug' } }]);
 
-  // Follow-up run in the same conversation keeps the previously used MCP tool active from turn 1.
-  let followUpTools: string[] = [];
-  const followUpModel = {
-    complete: async (_messages: WireMessage[], tools: ToolDefinition[]): Promise<Completion> => {
-      followUpTools = tools.map((tool) => tool.function.name);
-      return { content: '继续处理完毕。', finishReason: 'stop', calls: [] };
-    },
-  } as unknown as ModelClient;
-  const followUpHarness = new Harness(
-    store,
-    {} as VmController,
-    followUpModel,
-    () => {},
-    undefined,
-    undefined,
-    integrations,
-  );
-  t.after(() => followUpHarness.disposeTools());
-  await followUpHarness.run(store.data.bots[0].id, '再查一次');
-  assert.ok(
-    followUpTools.includes('mcp__tracker__search_issues'),
-    'previously called deferred MCP tool stays active in follow-up run',
-  );
-  assert.ok(!followUpTools.includes('mcp__tracker__merge_pr'), 'unused deferred MCP tools stay deferred');
+  // All six are listed on the first turn, after the built-in tools, as the MCP message says.
+  const mcp = offeredPerTurn[0].filter((name) => name.startsWith('mcp__tracker__'));
+  assert.equal(mcp.length, 6);
+  const mcpStart = offeredPerTurn[0].indexOf(mcp[0]);
+  assert.ok(mcpStart > 0 && offeredPerTurn[0].slice(mcpStart).every((name) => name.startsWith('mcp__')));
+  assert.match(turn1System, /6 个工具已直接提供，名称以 mcp__tracker__ 开头/);
+  assert.doesNotMatch(turn1System, /按需加载/);
 });
 
 test('code_exec can invoke a deferred tool directly even before tool_search', async (t) => {
@@ -617,32 +571,4 @@ test('Teach-by-Showing prompt auto-activates skill_save on turn 1 inside Harness
   assert.ok(turn1Tools.includes('skill_file_write'), 'skill_file_write is offered on turn 1 for Teach-by-Showing runs');
   assert.ok(turn1Tools.includes('widgets_list') && turn1Tools.includes('widget_save'), 'widget tools are offered');
   assert.ok(!turn1Tools.includes('checkpoint_list'), 'unrelated deferred tools stay omitted');
-});
-
-test('an IM chat lists conversation tools upfront and loads the heavy ones on demand', () => {
-  const options = {
-    contextTokens: 64000,
-    privateSession: false,
-    groupOrigin: false,
-    planning: false,
-    designBound: false,
-    hasVideoProjects: true,
-    scheduledRun: false,
-    hasInitialWork: false,
-  };
-  const names = (extra: Partial<Parameters<typeof selectModelTools>[1]>) =>
-    selectModelTools(TOOLS, { ...options, ...extra }).map((tool) => tool.function.name);
-  const app = names({}),
-    chat = names({ imChat: true });
-  for (const name of ['web_read', 'message_attach', 'generate_image', 'memory', 'exec_command', 'tool_search'])
-    assert.ok(chat.includes(name), name);
-  for (const name of [...IM_CHAT_DEFERRED_TOOLS, ...VIDEO_STUDIO_TOOLS]) {
-    assert.ok(!chat.includes(name), name);
-    // The same tools stay upfront outside IM chats, wherever they are available at all.
-    if (CORE_ACTIVE_TOOLS.has(name) && TOOLS.some((tool) => tool.function.name === name))
-      assert.ok(app.includes(name), name);
-  }
-  // What the chat has used or tool_search loaded is listed again.
-  const used = names({ imChat: true, historyToolNames: new Set(['file_write']), activatedTools: new Set(['browser']) });
-  assert.ok(used.includes('file_write') && used.includes('browser'));
 });

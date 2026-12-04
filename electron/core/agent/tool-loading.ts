@@ -5,12 +5,6 @@ import { MCP_NATIVE_PREFIX } from '../extensions/mcp-native';
 /** Context window threshold below which small models receive only the compact tool menu. */
 export const COMPACT_CONTEXT_THRESHOLD = 32000;
 
-/**
- * Connected native MCP tools at or below this total are offered immediately on turn 1; larger MCP tool sets are
- * deferred until discovered via `tool_search` (or already referenced in conversation history).
- */
-export const EAGER_MCP_TOOL_THRESHOLD = 4;
-
 /** Compact tool subset for `< 32000` context models outside private peer sessions. */
 export const COMPACT_TOOLS: ReadonlySet<string> = new Set([
   'open_preview',
@@ -107,41 +101,6 @@ export const CORE_ACTIVE_TOOLS: ReadonlySet<string> = new Set([
   'video_project_create',
 ]);
 
-/**
- * Core tools an IM chat (a connector session) does not list upfront: operating apps, browsers and desktops, file
- * editing, previews, design, plans, Video Studio and the Vault. People there mostly talk; when a request needs one of
- * these, tool_search loads it, and a tool the conversation has used stays listed.
- */
-export const IM_CHAT_DEFERRED_TOOLS: ReadonlySet<string> = new Set([
-  'browser',
-  'host_computer',
-  'computer',
-  'python_execute',
-  'tools_batch',
-  'apply_patch',
-  'file_write',
-  'file_patch',
-  'list_directory',
-  'find_files',
-  'search_files',
-  'exec_stop',
-  'exec_list',
-  'open_preview',
-  'widgets_list',
-  'widget_save',
-  'design_start',
-  'design_use',
-  'design_tasks',
-  'design_font_library',
-  'plan_update',
-  'goal_set',
-  'goal_update',
-  'video_project_create',
-  'vault_list',
-  'vault_save',
-  'vault_request',
-]);
-
 /** Video Studio tools auto-activated once video_project_create runs or when the Bot has existing video projects. */
 export const VIDEO_STUDIO_TOOLS: ReadonlySet<string> = new Set([
   'video_project_inspect',
@@ -174,8 +133,6 @@ export interface SelectModelToolsOptions {
   privateSession: boolean;
   groupOrigin: boolean;
   planning: boolean;
-  /** An IM chat: IM_CHAT_DEFERRED_TOOLS and Video Studio wait for tool_search. */
-  imChat?: boolean;
   designBound: boolean;
   hasVideoProjects?: boolean;
   scheduledRun: boolean;
@@ -183,7 +140,6 @@ export interface SelectModelToolsOptions {
   hasInitialWork: boolean;
   historyToolNames?: ReadonlySet<string>;
   activatedTools?: ReadonlySet<string>;
-  eagerMcpToolLimit?: number;
 }
 
 /** Whether a run uses on-demand deferred tool loading (rather than compact or restricted mode). */
@@ -217,34 +173,17 @@ export function selectModelTools(
     );
   if (options.privateSession || options.planning) return [...availableTools];
 
-  const limit = options.eagerMcpToolLimit ?? EAGER_MCP_TOOL_THRESHOLD;
-  let mcpCount = 0;
-  for (const tool of availableTools) if (tool.function.name.startsWith(MCP_NATIVE_PREFIX)) mcpCount++;
-  const eagerMcp = mcpCount <= limit;
-
   return availableTools.filter((tool) => {
     const name = tool.function.name;
-    if (options.historyToolNames?.has(name) || options.activatedTools?.has(name)) return true;
-    if (options.designBound && name.startsWith('design_')) return true;
-    if (options.imChat && (IM_CHAT_DEFERRED_TOOLS.has(name) || VIDEO_STUDIO_TOOLS.has(name))) return false;
     if (CORE_ACTIVE_TOOLS.has(name)) return true;
+    // MCP tools reach availableTools only for connected servers that fit the offer (Harness.mcpOffer), which the MCP
+    // message says are provided directly; the other servers are reached with mcp_list_tools and mcp_call.
+    if (name.startsWith(MCP_NATIVE_PREFIX)) return true;
+    if (options.designBound && name.startsWith('design_')) return true;
     if (options.hasVideoProjects && VIDEO_STUDIO_TOOLS.has(name)) return true;
     if (options.scheduledRun && AUTOMATION_TOOLS.has(name)) return true;
     if (options.teachingRun && SKILL_AUTHORING_TOOLS.has(name)) return true;
     if (options.hasInitialWork && WORK_CONTEXT_TOOLS.has(name)) return true;
-    return eagerMcp && name.startsWith(MCP_NATIVE_PREFIX);
+    return Boolean(options.historyToolNames?.has(name) || options.activatedTools?.has(name));
   });
-}
-
-/** Adds an on-demand loading note to the MCP server prompt when native MCP tools are deferred. */
-export function deferredMcpPromptNote(
-  prompt: string,
-  mcpToolCount: number,
-  eagerLimit = EAGER_MCP_TOOL_THRESHOLD,
-): string {
-  if (!prompt || mcpToolCount <= eagerLimit) return prompt;
-  return (
-    prompt +
-    '\n以上已连接的 MCP 工具当前按需加载，未全部放入初始工具菜单；需要时先用 tool_search 按服务名或用途搜索，匹配到的原生 mcp__* 工具会在下一轮直接加入工具菜单。'
-  );
 }
