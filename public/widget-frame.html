@@ -15,11 +15,22 @@
     <style>
       :root {
         color-scheme: light dark;
-        --aelion-text: #2a2a2a;
-        --aelion-muted: #7a7a7a;
-        --aelion-surface: #ffffff;
-        --aelion-border: #ececec;
-        --aelion-accent: #4f7fc2;
+        --aelion-text: light-dark(#2a2a2a, #e3e3e3);
+        --aelion-muted: light-dark(#7a7a7a, #a8a8a8);
+        --aelion-surface: light-dark(#ffffff, #262628);
+        --aelion-soft: light-dark(#f5f7fa, #2f3033);
+        --aelion-border: light-dark(#ececec, #3a3a3d);
+        --aelion-accent: light-dark(#4f86e8, #78a6f4);
+        --aelion-good: light-dark(#1f8a62, #7fd8b5);
+        --aelion-bad: light-dark(#c2405a, #f29aac);
+        --aelion-warn: light-dark(#c77418, #f5a663);
+        --aelion-chart-1: light-dark(#4f86e8, #78a6f4);
+        --aelion-chart-2: light-dark(#f08a3c, #f5a663);
+        --aelion-chart-3: light-dark(#2fa77c, #58c89f);
+        --aelion-chart-4: light-dark(#9a6fe0, #b694ee);
+        --aelion-chart-5: light-dark(#e45c75, #ef8398);
+        --aelion-chart-6: light-dark(#23a6bd, #52c2d5);
+        --aelion-radius: 12px;
         --aelion-font: 'Inter Variable', 'Noto Sans SC Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
       }
       * {
@@ -44,10 +55,7 @@
       #root {
         display: flow-root;
       }
-      button,
-      input,
-      select,
-      textarea {
+      :where(button, input, select, textarea) {
         font: inherit;
         color: inherit;
       }
@@ -55,6 +63,152 @@
       svg,
       canvas {
         max-width: 100%;
+      }
+      /*
+        A small kit so a widget looks like the app with little CSS of its own. Every rule is :where(), weighing
+        nothing, so the widget's own styles always win.
+      */
+      :where(h1, h2, h3, h4) {
+        margin: 0 0 0.5em;
+        font-weight: 600;
+        line-height: 1.3;
+        letter-spacing: -0.01em;
+      }
+      :where(h1) {
+        font-size: 22px;
+      }
+      :where(h2) {
+        font-size: 18px;
+      }
+      :where(h3) {
+        font-size: 15px;
+      }
+      :where(h4) {
+        font-size: 14px;
+      }
+      :where(p) {
+        margin: 0 0 0.6em;
+      }
+      :where(small, .muted) {
+        color: var(--aelion-muted);
+      }
+      :where(button, .btn) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 32px;
+        padding: 0 14px;
+        border: 1px solid var(--aelion-border);
+        border-radius: 999px;
+        background: var(--aelion-surface);
+        color: var(--aelion-text);
+        font-size: 13px;
+        cursor: pointer;
+        transition:
+          background 120ms ease,
+          border-color 120ms ease,
+          transform 120ms ease;
+      }
+      :where(button, .btn):hover {
+        border-color: color-mix(in srgb, var(--aelion-accent) 45%, var(--aelion-border));
+      }
+      :where(button, .btn):active {
+        transform: scale(0.98);
+      }
+      :where(button.primary, .btn.primary, button[aria-pressed='true'], button.active) {
+        border-color: transparent;
+        background: var(--aelion-accent);
+        color: #fff;
+      }
+      :where(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea) {
+        min-height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--aelion-border);
+        border-radius: 10px;
+        background: var(--aelion-surface);
+        outline: none;
+      }
+      :where(textarea) {
+        padding: 7px 10px;
+      }
+      :where(input, select, textarea):focus {
+        border-color: color-mix(in srgb, var(--aelion-accent) 60%, transparent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--aelion-accent) 16%, transparent);
+      }
+      :where(input[type='range'], input[type='checkbox'], input[type='radio'], progress) {
+        accent-color: var(--aelion-accent);
+      }
+      :where(table) {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+      :where(th, td) {
+        padding: 7px 8px;
+        border-bottom: 1px solid var(--aelion-border);
+        text-align: left;
+      }
+      :where(th) {
+        color: var(--aelion-muted);
+        font-weight: 500;
+      }
+      :where(.card) {
+        padding: 14px 16px;
+        border: 1px solid var(--aelion-border);
+        border-radius: var(--aelion-radius);
+        background: var(--aelion-surface);
+      }
+      :where(.soft) {
+        padding: 12px 14px;
+        border-radius: var(--aelion-radius);
+        background: var(--aelion-soft);
+      }
+      :where(.grid) {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(var(--min, 160px), 1fr));
+        gap: 12px;
+      }
+      :where(.row) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+      }
+      :where(.stack) {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      :where(.tag) {
+        display: inline-flex;
+        align-items: center;
+        height: 22px;
+        padding: 0 9px;
+        border-radius: 999px;
+        background: var(--aelion-soft);
+        color: var(--aelion-muted);
+        font-size: 12px;
+      }
+      :where(.big) {
+        font-size: 28px;
+        font-weight: 600;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+      }
+      :where(.good) {
+        color: var(--aelion-good);
+      }
+      :where(.bad) {
+        color: var(--aelion-bad);
+      }
+      :where(.warn) {
+        color: var(--aelion-warn);
+      }
+      :where(.accent) {
+        color: var(--aelion-accent);
       }
     </style>
   </head>
@@ -94,7 +248,7 @@
         const cloneState = (value) => parsePlainState(value) || {};
         const applyTheme = (theme, scheme) => {
           for (const [name, value] of Object.entries(theme || {}))
-            if (/^--aelion-[a-z]+$/.test(name) && typeof value === 'string')
+            if (/^--aelion-[a-z0-9-]+$/.test(name) && typeof value === 'string')
               document.documentElement.style.setProperty(name, value);
           if (scheme === 'dark' || scheme === 'light') document.documentElement.style.colorScheme = scheme;
         };

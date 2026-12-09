@@ -408,11 +408,28 @@ export function BotComposer({
   };
   const placeRef = useRef(place);
   placeRef.current = place;
+  /**
+   * An answer the person gave in a reply's choices or form: sent at once when nothing is being written here,
+   * otherwise placed after the draft, which is not sent behind their back.
+   */
+  const answerRef = useRef<(text: string) => void>(() => {});
+  answerRef.current = (text: string) => {
+    const current = draftRef.current;
+    if (current.text.trim() || current.attachments?.length) return place(text);
+    update({ ...current, text, mentions: [] });
+    sendRef.current();
+  };
   // A widget in a reply suggests a follow-up; the person reads it here and decides whether to send it.
   useEffect(() => {
     const receive = (event: Event) => {
-      const text = (event as CustomEvent<unknown>).detail;
-      if (typeof text === 'string' && text) placeRef.current(text);
+      const detail = (event as CustomEvent<unknown>).detail;
+      if (typeof detail === 'string' && detail) placeRef.current(detail);
+      else if (detail && typeof detail === 'object') {
+        const { text, send } = detail as { text?: unknown; send?: unknown };
+        if (typeof text !== 'string' || !text.trim()) return;
+        if (send === true) answerRef.current(text.slice(0, 4000));
+        else placeRef.current(text.slice(0, 2000));
+      }
     };
     window.addEventListener(WIDGET_PROMPT_EVENT, receive);
     return () => window.removeEventListener(WIDGET_PROMPT_EVENT, receive);

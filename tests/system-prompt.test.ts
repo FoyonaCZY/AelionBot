@@ -92,3 +92,16 @@ test('an IM chat is described once and keeps the guides to every tool it is offe
     assert.ok(!chat.includes(part), part);
   }
 });
+
+test('rich replies say which block fits what, so Bots reach for them', () => {
+  const text = harnessInstructions({ ...interactive, richReplies: true });
+  for (const part of [
+    'Use one by default',
+    '```choices',
+    '```form',
+    'horizontal-bar',
+    '"axis":"right"',
+    'class primary',
+  ])
+    assert.ok(text.includes(part), part);
+});

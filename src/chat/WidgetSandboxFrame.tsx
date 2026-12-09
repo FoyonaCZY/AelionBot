@@ -24,8 +24,12 @@ function widgetTheme() {
     '--aelion-text': resolve('var(--text-ink, #2a2a2a)'),
     '--aelion-muted': resolve('var(--text-muted, #7a7a7a)'),
     '--aelion-surface': resolve('var(--surface-float, #fff)'),
+    '--aelion-soft': resolve('light-dark(#f5f7fa, #2f3033)'),
     '--aelion-border': resolve('var(--surface-line, #ececec)'),
-    '--aelion-accent': resolve('light-dark(#4f7fc2, #9dbbe6)'),
+    '--aelion-accent': resolve('light-dark(#4f86e8, #78a6f4)'),
+    '--aelion-good': resolve('light-dark(#1f8a62, #7fd8b5)'),
+    '--aelion-bad': resolve('light-dark(#c2405a, #f29aac)'),
+    '--aelion-warn': resolve('light-dark(#c77418, #f5a663)'),
     '--aelion-font': resolve('var(--font-ui, sans-serif)', 'fontFamily'),
   };
   // light-dark() picks by the scheme the app is in, which is what the widget should follow.

@@ -1,0 +1,420 @@
+/* The ```chart block (MessageChart.tsx). Series colours come from --chart-1…8 unless the Bot chose one. */
+.message-block {
+  --chart-1: light-dark(#4f86e8, #78a6f4);
+  --chart-2: light-dark(#f08a3c, #f5a663);
+  --chart-3: light-dark(#2fa77c, #58c89f);
+  --chart-4: light-dark(#9a6fe0, #b694ee);
+  --chart-5: light-dark(#e45c75, #ef8398);
+  --chart-6: light-dark(#23a6bd, #52c2d5);
+  --chart-7: light-dark(#c39a1d, #dcbb4c);
+  --chart-8: light-dark(#7c879b, #a3acbd);
+  --chart-muted: light-dark(#c4c9d2, #575d68);
+  --chart-grid: light-dark(#eef0f3, #34363b);
+  --chart-axis: light-dark(#d5d9df, #4a4d54);
+  --chart-label: light-dark(#8b9099, #9fa4ad);
+}
+
+.chart {
+  position: relative;
+}
+.chart-canvas {
+  position: relative;
+  width: 100%;
+}
+.chart-canvas svg {
+  display: block;
+  overflow: visible;
+  touch-action: pan-y;
+}
+.chart text {
+  fill: var(--chart-label);
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+}
+.chart-category.is-active {
+  fill: var(--text-ink);
+  font-weight: var(--weight-label);
+}
+.chart-grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+.chart-zero {
+  stroke: var(--chart-axis);
+  stroke-width: 1;
+}
+.chart-hover-band {
+  fill: light-dark(rgba(20, 30, 50, 0.045), rgba(255, 255, 255, 0.06));
+  pointer-events: none;
+}
+.chart-hit {
+  fill: transparent;
+  cursor: crosshair;
+}
+.chart-bar {
+  transition: opacity var(--motion-fast) ease;
+}
+.chart-bar.is-faded {
+  opacity: 0.55;
+}
+.chart-value {
+  fill: var(--text-secondary);
+  font-weight: var(--weight-label);
+}
+.chart-line {
+  fill: none;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+.chart.is-sparkline .chart-line {
+  stroke-width: 1.75;
+}
+.chart-area {
+  pointer-events: none;
+}
+.chart-dot {
+  fill: var(--surface-float, #fff);
+  stroke-width: 2;
+  pointer-events: none;
+}
+.chart-reference line {
+  stroke: var(--chart-label);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+.chart-reference text {
+  fill: var(--text-secondary);
+  font-weight: var(--weight-label);
+  /* A halo in the card's colour keeps the label readable over bars and lines. */
+  paint-order: stroke;
+  stroke: light-dark(#fff, #262628);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+/* Legend: each series is a switch when there are several. */
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: -2px 0 6px;
+}
+.chart-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-caption);
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) ease,
+    opacity var(--motion-fast) ease;
+}
+.chart-legend button:hover {
+  background: light-dark(rgba(20, 30, 50, 0.05), rgba(255, 255, 255, 0.07));
+}
+.chart-legend button[aria-pressed='false'] {
+  opacity: 0.42;
+}
+.chart-legend button[aria-pressed='false'] i {
+  background: var(--chart-muted) !important;
+}
+.chart-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.chart-legend i[data-kind='line'] {
+  height: 3px;
+  border-radius: 2px;
+}
+.chart-legend small {
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+}
+.chart-legend em {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  font-style: normal;
+}
+
+.chart-tooltip {
+  position: absolute;
+  top: 4px;
+  z-index: 2;
+  display: grid;
+  gap: 3px;
+  min-width: 124px;
+  max-width: 240px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-float, #fff);
+  box-shadow: var(--elev-2);
+  color: var(--text-ink);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.chart-tooltip strong {
+  margin-bottom: 1px;
+  font-weight: var(--weight-heading);
+}
+.chart-tooltip > span {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  gap: 7px;
+  align-items: center;
+}
+.chart-tooltip > span > span {
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart-tooltip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.chart-tooltip b {
+  font-weight: var(--weight-label);
+}
+
+/* Pie and donut */
+.chart-pie {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+  align-items: center;
+}
+.chart-pie-figure {
+  position: relative;
+  flex-shrink: 0;
+  margin: 0 auto;
+}
+.chart-pie-figure svg {
+  display: block;
+  overflow: visible;
+}
+.chart-slice {
+  stroke: light-dark(#fff, #262626);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  cursor: default;
+  transition:
+    opacity var(--motion-fast) ease,
+    transform var(--motion-menu) var(--motion-ease);
+}
+.chart-slice.is-faded,
+.chart-pie-legend > div.is-faded {
+  opacity: 0.4;
+}
+.chart-pie-center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 0 46px;
+  text-align: center;
+  pointer-events: none;
+}
+.chart-pie-center strong {
+  font-size: var(--text-heading);
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.chart-pie-center span {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart-pie-legend {
+  display: grid;
+  flex: 1 1 220px;
+  max-width: 400px;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.chart-pie-legend > div {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto 46px;
+  grid-template-areas: 'dot name value share' '. bar bar bar';
+  column-gap: 8px;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  transition: opacity var(--motion-fast) ease;
+}
+.chart-pie-legend > div:hover {
+  background: light-dark(rgba(20, 30, 50, 0.04), rgba(255, 255, 255, 0.05));
+}
+.chart-pie-legend i {
+  grid-area: dot;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.chart-pie-legend > div > span:first-of-type {
+  grid-area: name;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart-pie-legend b {
+  grid-area: value;
+  font-weight: var(--weight-label);
+}
+.chart-pie-legend small {
+  grid-area: share;
+  color: var(--text-muted);
+  text-align: right;
+}
+.chart-pie-share {
+  grid-area: bar;
+  height: 3px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--chart-grid);
+}
+.chart-pie-share > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+
+/* Horizontal bars: a row per category, a bar per shown series, starting at zero. */
+.chart-hbars {
+  display: grid;
+  grid-template-columns: minmax(48px, max-content) minmax(0, 1fr) auto;
+  column-gap: 10px;
+  row-gap: 2px;
+}
+/* Rows share the columns, so every bar starts at the same place whatever the length of its label. */
+.chart-hbar-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 26px;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-caption);
+  transition: opacity var(--motion-fast) ease;
+}
+.chart-hbar-row:hover {
+  background: light-dark(rgba(20, 30, 50, 0.04), rgba(255, 255, 255, 0.05));
+}
+.chart-hbar-row.is-faded {
+  opacity: 0.55;
+}
+.chart-hbar-row.is-highlight .chart-hbar-label {
+  color: var(--text-ink);
+  font-weight: var(--weight-heading);
+}
+.chart-hbar-label {
+  max-width: 14em;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart-hbar-track {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 2px 0;
+}
+/* The zero line, where bars start. */
+.chart-hbar-track::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--zero);
+  width: 1px;
+  background: var(--chart-axis);
+}
+.chart-hbar {
+  display: block;
+  height: 12px;
+  border-radius: 3px;
+}
+.chart-hbar-track > .chart-hbar:only-child {
+  height: 16px;
+}
+.chart-hbar.is-empty {
+  background: transparent;
+}
+.chart-hbar-value {
+  min-width: 3em;
+  color: var(--text-ink);
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chart-bar {
+    transform-box: fill-box;
+    transform-origin: bottom;
+    animation: chart-grow var(--motion-layout) var(--motion-ease) backwards;
+  }
+  .chart-bar.is-negative {
+    transform-origin: top;
+  }
+  .chart-line {
+    animation: chart-draw 640ms var(--motion-ease) backwards;
+  }
+  .chart-area,
+  .chart-dot {
+    animation: chart-fade 480ms ease 160ms backwards;
+  }
+  .chart-slice {
+    animation: chart-fade var(--motion-layout) ease backwards;
+  }
+  .chart-hbar {
+    transform-origin: left;
+    animation: chart-grow-x var(--motion-layout) var(--motion-ease) backwards;
+  }
+}
+@keyframes chart-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes chart-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes chart-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes chart-fade {
+  from {
+    opacity: 0;
+  }
+}

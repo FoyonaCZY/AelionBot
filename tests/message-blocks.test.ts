@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
+  blockTsv,
   calculate,
+  choicesReply,
   createMessageBlock,
+  formReply,
   evaluateFormula,
   inlineBlock,
   messageBlockSegments,
@@ -72,8 +75,8 @@ test('chart series must match categories and stay within limits', () => {
         ...chart,
         spec: {
           ...chart.spec,
-          categories: Array.from({ length: 61 }, (_, i) => `C${i}`),
-          series: [{ name: 'x', values: Array(61).fill(1) }],
+          categories: Array.from({ length: 121 }, (_, i) => `C${i}`),
+          series: [{ name: 'x', values: Array(121).fill(1) }],
         },
       }),
     { code: 'block.invalid' },
@@ -219,4 +222,117 @@ test('blocks written as fences in a reply are checked like stored blocks and rea
     ].join('\n'),
   );
   assert.equal(widgetText('<svg><text>x</text></svg>'), '（这里有一个图示，请在 AelionBot 里查看）');
+});
+
+test('charts mix bars and lines on two axes, with reference lines, and copy as cells', () => {
+  const block = inlineBlock(
+    'chart',
+    JSON.stringify({
+      title: '营收与增速',
+      chartType: 'bar',
+      categories: ['Q1', 'Q2'],
+      series: [
+        { name: '营收', values: [12, 15] },
+        { name: '增速', values: [8.5, null], type: 'line', axis: 'right' },
+      ],
+      unit: '亿元',
+      rightUnit: '%',
+      referenceLines: [{ value: 14, label: '目标' }],
+    }),
+  );
+  assert.equal(block.type, 'chart');
+  if (block.type !== 'chart') return;
+  assert.deepEqual(block.spec.series[1], { name: '增速', values: [8.5, null], type: 'line', axis: 'right' });
+  assert.deepEqual(block.spec.referenceLines, [{ value: 14, label: '目标' }]);
+  assert.equal(blockTsv(block), '\t营收\t增速\nQ1\t12\t8.5\nQ2\t15\t');
+  for (const bad of [{ type: 'pie' }, { axis: 'top' }])
+    assert.throws(
+      () => inlineBlock('chart', JSON.stringify({ ...block.spec, series: [{ name: 'x', values: [1, 2], ...bad }] })),
+      { code: 'block.invalid' },
+    );
+  assert.throws(
+    () => inlineBlock('chart', JSON.stringify({ ...block.spec, referenceLines: Array(5).fill({ value: 1 }) })),
+    { code: 'block.invalid' },
+  );
+});
+
+test('metrics take a hint and a trend, tables colour deltas and draw bars in a chosen currency', () => {
+  const metrics = inlineBlock(
+    'metrics',
+    JSON.stringify({ items: [{ label: '订单', value: 1280, delta: '+12%', hint: '较上周', trend: [3, 5, 4, 8] }] }),
+  );
+  assert.equal(metrics.type === 'metrics' && metrics.spec.items[0].value, '1280');
+  assert.throws(() => inlineBlock('metrics', JSON.stringify({ items: [{ label: 'x', value: '1', trend: [1] }] })), {
+    code: 'block.invalid',
+  });
+  const table = inlineBlock(
+    'table',
+    JSON.stringify({
+      columns: [{ label: '城市' }, { label: '变化', format: 'delta' }, { label: '销量', format: 'bar' }],
+      rows: [['上海', 0.5, 120]],
+      currency: 'usd',
+    }),
+  );
+  assert.equal(table.type === 'table' && table.spec.currency, 'USD');
+  assert.equal(blockTsv(table), '城市\t变化\t销量\n上海\t0.5\t120');
+  assert.throws(() => inlineBlock('table', JSON.stringify({ columns: [{ label: 'a' }], rows: [], currency: '美元' })), {
+    code: 'block.invalid',
+  });
+});
+
+test('choices send what the user taps, and read as a numbered list elsewhere', () => {
+  const block = inlineBlock(
+    'choices',
+    JSON.stringify({
+      question: '下一步做什么？',
+      options: ['先出初稿', { label: '再调研一下', description: '多看三家竞品', reply: '先多调研三家竞品' }],
+    }),
+  );
+  if (block.type !== 'choices') throw new Error(block.type);
+  assert.equal(choicesReply(block.spec, [0]), '先出初稿');
+  assert.equal(choicesReply(block.spec, [1]), '先多调研三家竞品');
+  assert.equal(choicesReply({ ...block.spec, multiple: true }, [0, 1]), '先出初稿、先多调研三家竞品');
+  assert.equal(
+    visualsAsText('```choices\n' + JSON.stringify(block.spec) + '\n```'),
+    '下一步做什么？\n1. 先出初稿\n2. 再调研一下 — 多看三家竞品',
+  );
+  for (const options of [['只有一个'], Array.from({ length: 9 }, (_, i) => `选项${i}`)])
+    assert.throws(() => inlineBlock('choices', JSON.stringify({ options })), { code: 'block.invalid' });
+});
+
+test('a form checks its fields and sends the filled answers as one message', () => {
+  const block = inlineBlock(
+    'form',
+    JSON.stringify({
+      title: '出差信息',
+      fields: [
+        { id: 'city', label: '目的地', required: true },
+        { id: 'days', label: '天数', type: 'number', unit: '天', value: 2 },
+        { id: 'hotel', label: '需要订酒店', type: 'toggle' },
+        { id: 'class', label: '舱位', type: 'select', options: ['经济舱', '公务舱'] },
+        { id: 'needs', label: '偏好', type: 'multiselect', options: ['靠窗', '安静'], value: ['安静', '不存在'] },
+        { id: 'note', label: '备注', type: 'textarea' },
+      ],
+    }),
+  );
+  if (block.type !== 'form') throw new Error(block.type);
+  assert.deepEqual(block.spec.fields[4].value, ['安静']);
+  assert.equal(
+    formReply(
+      block.spec,
+      { city: ' 深圳 ', days: 3, hotel: false, class: '经济舱', needs: ['靠窗'], note: '' },
+      block.title,
+    ),
+    '出差信息\n目的地：深圳\n天数：3 天\n需要订酒店：否\n舱位：经济舱\n偏好：靠窗',
+  );
+  assert.match(visualsAsText('```form\n' + JSON.stringify(block.spec) + '\n```'), /- 目的地 \*\n- 天数/);
+  for (const fields of [
+    [{ id: 'a', label: '甲', type: 'select' }],
+    [{ id: 'a', label: '甲', type: 'color' }],
+    [
+      { id: 'a', label: '甲' },
+      { id: 'a', label: '乙' },
+    ],
+  ])
+    assert.throws(() => inlineBlock('form', JSON.stringify({ fields })), { code: 'block.invalid' });
 });

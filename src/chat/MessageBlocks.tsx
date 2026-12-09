@@ -1,19 +1,19 @@
 import { Component, useMemo, useState, type ReactNode } from 'react';
 import {
-  calculate,
+  blockTsv,
   messageBlockSegments,
-  type CalculatorSpec,
-  type ChartBlock,
-  type ChartSpec,
   type MessageBlock,
+  type MetricsSpec,
   type TableBlock,
   type TableSpec,
 } from '../../shared/chat/message-blocks';
+import { formatValue, monotonePath } from '../../shared/chat/chart-scale';
 import { MentionContent } from '../ui/MentionContent';
+import { Icon } from '../ui/Icon';
 import { useI18n } from '../i18n';
+import { ChartView } from './MessageChart';
+import { CalculatorView, ChoicesView, FormView } from './MessageInteractive';
 import './message-blocks.css';
-
-const PALETTE = ['#a98fce', '#639aaf', '#7e9f82', '#d19a69', '#b77734', '#8f9bb3'];
 
 class BlockBoundary extends Component<{ fallback: string; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -61,11 +61,46 @@ export function MessageBlocks({ blocks }: { blocks: MessageBlock[] }) {
   );
 }
 
+/** Copies a chart's or table's numbers as tab-separated text, which spreadsheets paste as cells. */
+function CopyData({ block }: { block: MessageBlock }) {
+  const { t } = useI18n(),
+    [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="message-block-action"
+      title={t('复制数据')}
+      onClick={() =>
+        void navigator.clipboard.writeText(blockTsv(block)).then(
+          () => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1600);
+          },
+          () => setCopied(false),
+        )
+      }
+    >
+      <Icon name={copied ? 'check' : 'copy'} size={13} />
+      <span>{copied ? t('已复制') : t('复制数据')}</span>
+    </button>
+  );
+}
+
 export function MessageBlockCard({ block }: { block: MessageBlock }) {
+  const copyable = block.type === 'chart' || block.type === 'table';
   return (
     <BlockBoundary fallback={block.fallback}>
-      <section className={`message-block message-block-${block.type}`} aria-label={block.title || block.fallback}>
-        {block.title && <h4 className="message-block-title">{block.title}</h4>}
+      <section
+        className={`message-block message-block-${block.type}`}
+        aria-label={block.title || block.fallback}
+        data-tone={block.type === 'callout' ? block.spec.tone : undefined}
+      >
+        {(block.title || copyable) && block.type !== 'callout' && (
+          <header className="message-block-head">
+            {block.title && <h4 className="message-block-title">{block.title}</h4>}
+            {copyable && <CopyData block={block} />}
+          </header>
+        )}
         <BlockBody block={block} />
       </section>
     </BlockBoundary>
@@ -75,408 +110,253 @@ export function MessageBlockCard({ block }: { block: MessageBlock }) {
 function BlockBody({ block }: { block: MessageBlock }) {
   switch (block.type) {
     case 'chart':
-      return <ChartView block={block} />;
+      return <ChartView spec={block.spec} label={block.fallback} />;
     case 'metrics':
-      return (
-        <div className="message-block-metrics">
-          {block.spec.items.map((item, index) => (
-            <div className="message-metric" key={`${item.label}-${index}`}>
-              <span>{item.label}</span>
-              <strong>{item.value}</strong>
-              {item.delta && <small data-tone={item.tone || 'flat'}>{item.delta}</small>}
-            </div>
-          ))}
-        </div>
-      );
+      return <MetricsView spec={block.spec} />;
     case 'table':
       return <TableView block={block} />;
     case 'timeline':
       return (
-        <ol className="message-block-timeline">
+        <div className="block-timeline" role="list">
           {block.spec.items.map((item, index) => (
-            <li key={`${item.title}-${index}`} data-state={item.state || 'pending'}>
-              <i aria-hidden="true" />
+            <div role="listitem" key={`${item.title}-${index}`} data-state={item.state || 'pending'}>
+              <span className="block-timeline-mark" aria-hidden="true">
+                {item.state === 'done' && <Icon name="check" size={11} />}
+              </span>
               <div>
-                <div className="message-timeline-head">
+                <div className="block-timeline-head">
                   <strong>{item.title}</strong>
                   {item.time && <time>{item.time}</time>}
                 </div>
-                {item.detail && <p>{item.detail}</p>}
+                {item.detail && <div className="block-timeline-detail">{item.detail}</div>}
               </div>
-            </li>
+            </div>
           ))}
-        </ol>
+        </div>
       );
     case 'callout':
       return (
-        <div className="message-block-callout" data-tone={block.spec.tone}>
-          {block.spec.title && <strong>{block.spec.title}</strong>}
-          <p>{block.spec.text}</p>
+        <div className="block-callout">
+          <span className="block-callout-icon" aria-hidden="true">
+            <Icon
+              name={block.spec.tone === 'success' ? 'check' : block.spec.tone === 'info' ? 'info' : 'alert'}
+              size={15}
+            />
+          </span>
+          <div>
+            {(block.spec.title || block.title) && <strong>{block.spec.title || block.title}</strong>}
+            <div className="block-callout-text">{block.spec.text}</div>
+          </div>
         </div>
       );
     case 'calculator':
       return <CalculatorView spec={block.spec} />;
+    case 'choices':
+      return <ChoicesView spec={block.spec} />;
+    case 'form':
+      return <FormView spec={block.spec} title={block.title} />;
     default:
       return null;
   }
 }
 
-const compact = (value: number, language: string) =>
-  new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+/** A delta's direction when the Bot did not say: its sign. */
+const deltaTone = (item: MetricsSpec['items'][number]) =>
+  item.tone ||
+  (item.delta && /^\s*[+＋↑▲]/.test(item.delta)
+    ? 'up'
+    : item.delta && /^\s*[-−－↓▼]/.test(item.delta)
+      ? 'down'
+      : 'flat');
 
-function ChartView({ block }: { block: ChartBlock }) {
-  const { spec } = block,
-    { language } = useI18n();
-  if (spec.chartType === 'pie' || spec.chartType === 'donut') return <PieChart spec={spec} label={block.fallback} />;
-  const sparkline = spec.chartType === 'sparkline',
-    width = 640,
-    height = sparkline ? 90 : 230,
-    margin = sparkline ? { top: 8, right: 8, bottom: 8, left: 8 } : { top: 18, right: 18, bottom: 30, left: 46 },
-    plotWidth = width - margin.left - margin.right,
-    plotHeight = height - margin.top - margin.bottom,
-    stacked = spec.chartType === 'stacked-bar',
-    totals = spec.categories.map((_, index) =>
-      spec.series.reduce((sum, series) => sum + Math.max(0, series.values[index] ?? 0), 0),
-    ),
-    values = spec.series.flatMap((series) => series.values.filter((value): value is number => value !== null)),
-    peak = stacked ? Math.max(0, ...totals) : Math.max(0, ...values),
-    max = spec.yAxis?.max ?? (peak || 1) * 1.08,
-    min = spec.yAxis?.min ?? 0,
-    y = (value: number) => margin.top + plotHeight * (1 - (value - min) / (max - min || 1)),
-    x = (index: number) => margin.left + plotWidth * ((index + 0.5) / spec.categories.length),
-    group = plotWidth / spec.categories.length,
-    barWidth = Math.max(4, (group * 0.62) / spec.series.length),
-    ticks = [0, 0.25, 0.5, 0.75, 1];
+function Trend({ values, tone }: { values: number[]; tone: string }) {
+  const width = 76,
+    height = 26,
+    low = Math.min(...values),
+    high = Math.max(...values),
+    points = values.map((value, index) => ({
+      x: 1 + ((width - 2) * index) / (values.length - 1),
+      y: 2 + (height - 4) * (1 - (value - low) / (high - low || 1)),
+    }));
   return (
-    <div className="message-block-chart">
-      <div className="message-chart-legend">
-        {spec.series.map((series, index) => (
-          <span key={`${series.name}-${index}`}>
-            <i style={{ background: series.color || PALETTE[index % PALETTE.length] }} />
-            {series.name}
-          </span>
-        ))}
-        {spec.unit && <em>{spec.unit}</em>}
-      </div>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={block.fallback}>
-        {!sparkline &&
-          ticks.map((tick) => {
-            const value = min + (max - min) * tick,
-              lineY = y(value);
-            return (
-              <g key={tick}>
-                <line className="chart-grid" x1={margin.left} x2={width - margin.right} y1={lineY} y2={lineY} />
-                <text x={margin.left - 8} y={lineY + 3} textAnchor="end">
-                  {compact(value, language)}
-                </text>
-              </g>
-            );
-          })}
-        {spec.chartType === 'bar' &&
-          spec.series.map((series, seriesIndex) =>
-            series.values.map((value, index) => {
-              if (value === null) return null;
-              const barX = margin.left + group * index + group * 0.19 + seriesIndex * barWidth,
-                top = y(Math.max(0, value));
-              return (
-                <rect
-                  key={`${seriesIndex}-${index}`}
-                  className={spec.highlight === index ? 'chart-bar is-highlight' : 'chart-bar'}
-                  style={{ fill: series.color || PALETTE[seriesIndex % PALETTE.length] }}
-                  x={barX}
-                  y={top}
-                  width={barWidth * 0.86}
-                  height={Math.max(1, margin.top + plotHeight - top)}
-                  rx={3}
-                />
-              );
-            }),
-          )}
-        {stacked &&
-          spec.categories.map((_, index) => {
-            let base = 0;
-            return spec.series.map((series, seriesIndex) => {
-              const value = Math.max(0, series.values[index] ?? 0),
-                bottom = y(base),
-                top = y(base + value);
-              base += value;
-              return (
-                <rect
-                  key={`${seriesIndex}-${index}`}
-                  className="chart-bar"
-                  style={{ fill: series.color || PALETTE[seriesIndex % PALETTE.length] }}
-                  x={margin.left + group * index + group * 0.19}
-                  y={top}
-                  width={group * 0.62}
-                  height={Math.max(0, bottom - top)}
-                />
-              );
-            });
-          })}
-        {['line', 'area', 'sparkline'].includes(spec.chartType) &&
-          spec.series.map((series, seriesIndex) => {
-            const points = series.values.map((value, index) => (value === null ? null : { x: x(index), y: y(value) }));
-            let path = '',
-              area = '';
-            for (const [index, point] of points.entries()) {
-              if (!point) {
-                path = '';
-                continue;
-              }
-              path += `${path ? 'L' : 'M'}${point.x} ${point.y}`;
-              if (spec.chartType === 'area')
-                area += `${area ? 'L' : `M${point.x} ${margin.top + plotHeight}L`}${point.x} ${point.y}`;
-              if (index === points.length - 1 && area) area += `L${point.x} ${margin.top + plotHeight}Z`;
-            }
-            return (
-              <g key={`${series.name}-${seriesIndex}`}>
-                {area && (
-                  <path
-                    className="chart-area"
-                    style={{ fill: series.color || PALETTE[seriesIndex % PALETTE.length] }}
-                    d={area}
-                  />
+    <svg className="block-metric-trend" data-tone={tone} width={width} height={height} aria-hidden="true">
+      <path d={monotonePath(points)} />
+      <circle cx={points.at(-1)!.x} cy={points.at(-1)!.y} r={2.2} />
+    </svg>
+  );
+}
+
+function MetricsView({ spec }: { spec: MetricsSpec }) {
+  return (
+    <div className="block-metrics" data-count={spec.items.length}>
+      {spec.items.map((item, index) => {
+        const tone = deltaTone(item);
+        return (
+          <div className="block-metric" key={`${item.label}-${index}`}>
+            <span className="block-metric-label">{item.label}</span>
+            <strong>{item.value}</strong>
+            {(item.delta || item.trend) && (
+              <div className="block-metric-foot">
+                {item.delta && (
+                  <span className="block-metric-delta" data-tone={tone}>
+                    {tone === 'up' && !/^\s*[+＋↑▲]/.test(item.delta) ? '↑ ' : ''}
+                    {tone === 'down' && !/^\s*[-−－↓▼]/.test(item.delta) ? '↓ ' : ''}
+                    {item.delta}
+                  </span>
                 )}
-                {path && (
-                  <path
-                    className="chart-line"
-                    style={{ stroke: series.color || PALETTE[seriesIndex % PALETTE.length] }}
-                    d={path}
-                  />
-                )}
-                {!sparkline &&
-                  points.map((point, index) =>
-                    point && (spec.series.length <= 2 || spec.highlight === index) ? (
-                      <circle
-                        key={index}
-                        className={spec.highlight === index ? 'chart-dot is-highlight' : 'chart-dot'}
-                        style={{ stroke: series.color || PALETTE[seriesIndex % PALETTE.length] }}
-                        cx={point.x}
-                        cy={point.y}
-                        r={3.2}
-                      />
-                    ) : null,
-                  )}
-              </g>
-            );
-          })}
-        {!sparkline &&
-          spec.categories.map((category, index) => (
-            <text key={category} x={x(index)} y={height - 9} textAnchor="middle">
-              {category}
-            </text>
-          ))}
-      </svg>
+                {item.trend && <Trend values={item.trend} tone={tone} />}
+              </div>
+            )}
+            {item.hint && <small>{item.hint}</small>}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-function PieChart({ spec, label }: { spec: ChartSpec; label: string }) {
-  const { language } = useI18n(),
-    values = spec.series[0]?.values.map((value) => Math.max(0, value ?? 0)) || [],
-    total = values.reduce((sum, value) => sum + value, 0),
-    donut = spec.chartType === 'donut',
-    center = 100,
-    radius = 78,
-    inner = donut ? 46 : 0;
-  let angle = -Math.PI / 2;
-  const point = (r: number, a: number) => [center + r * Math.cos(a), center + r * Math.sin(a)];
-  const arc = (start: number, end: number) => {
-    const [x1, y1] = point(radius, start),
-      [x2, y2] = point(radius, end),
-      large = end - start > Math.PI ? 1 : 0;
-    if (!inner) return `M${center} ${center}L${x1} ${y1}A${radius} ${radius} 0 ${large} 1 ${x2} ${y2}Z`;
-    const [x3, y3] = point(inner, end),
-      [x4, y4] = point(inner, start);
-    return `M${x1} ${y1}A${radius} ${radius} 0 ${large} 1 ${x2} ${y2}L${x3} ${y3}A${inner} ${inner} 0 ${large} 0 ${x4} ${y4}Z`;
-  };
-  return (
-    <div className="message-block-pie">
-      <svg viewBox="0 0 200 200" role="img" aria-label={label}>
-        {values.map((value, index) => {
-          const start = angle,
-            end = angle + (total ? (value / total) * Math.PI * 2 : 0);
-          angle = end;
-          return (
-            <path
-              key={index}
-              d={arc(start, end)}
-              style={{ fill: spec.series[0]?.color || PALETTE[index % PALETTE.length] }}
-            />
-          );
-        })}
-      </svg>
-      <ul>
-        {spec.categories.map((category, index) => (
-          <li key={category}>
-            <i style={{ background: PALETTE[index % PALETTE.length] }} />
-            <span>{category}</span>
-            <b>{new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(values[index] || 0)}</b>
-            <small>{total ? Math.round(((values[index] || 0) / total) * 100) + '%' : '—'}</small>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function cellText(value: string | number | null, format: TableSpec['columns'][number]['format'], language: string) {
-  if (value === null) return '—';
+type Column = TableSpec['columns'][number];
+function cellText(value: string | number | null, column: Column, language: string, currency = 'CNY') {
+  if (value === null || value === undefined) return '—';
   if (typeof value === 'string') return value;
-  if (format === 'percent')
-    return new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(value * 100) + '%';
-  if (format === 'currency')
-    return new Intl.NumberFormat(language, { style: 'currency', currency: 'CNY', maximumFractionDigits: 0 }).format(
-      value,
-    );
-  return new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(value);
+  switch (column.format) {
+    case 'percent':
+      return new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 1 }).format(value);
+    case 'currency':
+      return new Intl.NumberFormat(language, {
+        style: 'currency',
+        currency,
+        maximumFractionDigits: Math.abs(value) >= 100 ? 0 : 2,
+      }).format(value);
+    case 'delta':
+      return (value > 0 ? '+' : '') + formatValue(value, language);
+    default:
+      return formatValue(value, language);
+  }
 }
+
+/** Rows shown before the table is opened in full. */
+const TABLE_PREVIEW = 10;
 
 function TableView({ block }: { block: TableBlock }) {
   const { language, t } = useI18n(),
+    { columns, currency } = block.spec,
     [sort, setSort] = useState<{ index: number; direction: 1 | -1 }>(),
-    rows = useMemo(() => {
-      if (!sort) return block.spec.rows;
-      return [...block.spec.rows].sort((a, b) => {
-        const left = a[sort.index],
-          right = b[sort.index];
-        if (left === right) return 0;
-        if (left === null || left === undefined) return 1;
-        if (right === null || right === undefined) return -1;
-        return (
-          (typeof left === 'number' && typeof right === 'number'
-            ? left - right
-            : String(left).localeCompare(String(right), language)) * sort.direction
-        );
-      });
-    }, [block.spec.rows, sort, language]);
+    [open, setOpen] = useState(false);
+  const numeric = useMemo(
+    () =>
+      columns.map((column, index) => {
+        const cells = block.spec.rows.map((row) => row[index]).filter((cell) => cell !== null && cell !== undefined);
+        return cells.length > 0 && cells.filter((cell) => typeof cell === 'number').length >= cells.length * 0.6;
+      }),
+    [block.spec.rows, columns],
+  );
+  const peaks = useMemo(
+    () =>
+      columns.map((column, index) =>
+        column.format === 'bar'
+          ? Math.max(0, ...block.spec.rows.map((row) => (typeof row[index] === 'number' ? Math.abs(row[index]) : 0)))
+          : 0,
+      ),
+    [block.spec.rows, columns],
+  );
+  const rows = useMemo(() => {
+    if (!sort) return block.spec.rows;
+    return [...block.spec.rows].sort((a, b) => {
+      const left = a[sort.index],
+        right = b[sort.index];
+      if (left === right) return 0;
+      if (left === null || left === undefined) return 1;
+      if (right === null || right === undefined) return -1;
+      return (
+        (typeof left === 'number' && typeof right === 'number'
+          ? left - right
+          : String(left).localeCompare(String(right), language, { numeric: true })) * sort.direction
+      );
+    });
+  }, [block.spec.rows, sort, language]);
+  const shown = open || rows.length <= TABLE_PREVIEW + 2 ? rows : rows.slice(0, TABLE_PREVIEW),
+    align = (column: Column, index: number) => column.align || (numeric[index] ? 'right' : 'left');
   return (
-    <div className="message-block-table-scroll" tabIndex={0} role="region" aria-label={t('表格')}>
-      <table className="message-block-table">
-        <thead>
-          <tr>
-            {block.spec.columns.map((column, index) => (
-              <th key={column.label} style={{ textAlign: column.align || (index ? 'right' : 'left') }}>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSort((current) =>
-                      current?.index === index
-                        ? current.direction === 1
-                          ? { index, direction: -1 }
-                          : undefined
-                        : { index, direction: 1 },
-                    )
-                  }
-                  aria-label={t('按 {column} 排序', { column: column.label })}
+    <>
+      <div className={`block-table-scroll ${open ? 'is-open' : ''}`} tabIndex={0} role="region" aria-label={t('表格')}>
+        <table className="block-table">
+          <thead>
+            <tr>
+              {columns.map((column, index) => (
+                <th
+                  key={`${column.label}-${index}`}
+                  style={{ textAlign: align(column, index) }}
+                  data-align={align(column, index)}
+                  aria-sort={sort?.index === index ? (sort.direction === 1 ? 'ascending' : 'descending') : undefined}
                 >
-                  {column.label}
-                  {sort?.index === index && <span aria-hidden="true">{sort.direction === 1 ? ' ↑' : ' ↓'}</span>}
-                </button>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, rowIndex) => (
-            <tr key={rowIndex}>
-              {block.spec.columns.map((column, index) => (
-                <td key={index} style={{ textAlign: column.align || (index ? 'right' : 'left') }}>
-                  {cellText(row[index] ?? null, column.format, language)}
-                </td>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSort((current) =>
+                        current?.index === index
+                          ? current.direction === 1
+                            ? { index, direction: -1 }
+                            : undefined
+                          : { index, direction: 1 },
+                      )
+                    }
+                    aria-label={t('按 {column} 排序', { column: column.label })}
+                  >
+                    {column.label}
+                    <span className="block-table-sort" aria-hidden="true" data-active={sort?.index === index}>
+                      {sort?.index === index ? (sort.direction === 1 ? '↑' : '↓') : '↕'}
+                    </span>
+                  </button>
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function CalculatorView({ spec }: { spec: CalculatorSpec }) {
-  const { language, t } = useI18n(),
-    [values, setValues] = useState<Record<string, number>>(() =>
-      Object.fromEntries(spec.inputs.map((input) => [input.id, input.value])),
-    ),
-    [copied, setCopied] = useState(false);
-  let result: ReturnType<typeof calculate> | undefined;
-  try {
-    result = calculate(spec, values);
-  } catch {
-    result = undefined;
-  }
-  const primary = result?.outputs[0],
-    breakdown = result?.outputs.slice(1) || [],
-    format = (value: number, unit?: string, kind?: string) => {
-      if (kind === 'percent')
-        return new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(value * 100) + '%';
-      const text = new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(value);
-      return unit ? `${text} ${unit}` : text;
-    },
-    copy = async () => {
-      if (!result) return;
-      const lines = [primary && `${primary.label}: ${format(primary.value, primary.unit, primary.format)}`]
-        .concat(breakdown.map((output) => `${output.label}: ${format(output.value, output.unit, output.format)}`))
-        .filter(Boolean)
-        .join('\n');
-      try {
-        await navigator.clipboard.writeText(lines);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1800);
-      } catch {
-        setCopied(false);
-      }
-    };
-  return (
-    <div className="message-block-calculator">
-      <div className="message-calculator-inputs">
-        {spec.inputs.map((input) => (
-          <label key={input.id}>
-            <span>{input.label}</span>
-            <span className="message-calculator-control">
-              <input
-                type="number"
-                value={values[input.id] ?? input.value}
-                min={input.min}
-                max={input.max}
-                step={input.step ?? (input.type === 'percent' ? 0.1 : 1)}
-                onChange={(event) => {
-                  const next = Number(event.target.value);
-                  setValues((current) => ({
-                    ...current,
-                    [input.id]: Number.isFinite(next) ? next : input.value,
-                  }));
-                }}
-              />
-              <em>{input.unit || (input.type === 'percent' ? '%' : input.type === 'money' ? '元' : '')}</em>
-            </span>
-          </label>
-        ))}
+          </thead>
+          <tbody>
+            {shown.map((row, rowIndex) => (
+              <tr key={rowIndex}>
+                {columns.map((column, index) => {
+                  const value = row[index] ?? null;
+                  return (
+                    <td
+                      key={index}
+                      style={{ textAlign: align(column, index) }}
+                      data-sign={
+                        column.format === 'delta' && typeof value === 'number'
+                          ? value > 0
+                            ? 'up'
+                            : value < 0
+                              ? 'down'
+                              : undefined
+                          : undefined
+                      }
+                    >
+                      {column.format === 'bar' && typeof value === 'number' && peaks[index] > 0 ? (
+                        <span className="block-cell-bar">
+                          <span
+                            className="block-cell-bar-fill"
+                            style={{ width: `${(Math.abs(value) / peaks[index]) * 100}%` }}
+                            data-negative={value < 0 || undefined}
+                          />
+                          <span>{cellText(value, column, language, currency)}</span>
+                        </span>
+                      ) : (
+                        cellText(value, column, language, currency)
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-      {primary && (
-        <div className="message-calculator-result">
-          <div>
-            <span>{primary.label}</span>
-            <strong>{format(primary.value, primary.unit, primary.format)}</strong>
-          </div>
-          {breakdown.length > 0 && (
-            <dl>
-              {breakdown.map((output) => (
-                <div key={output.label}>
-                  <dt>{output.label}</dt>
-                  <dd>{format(output.value, output.unit, output.format)}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </div>
-      )}
-      <div className="message-calculator-actions">
-        <button type="button" onClick={() => void copy()} disabled={!result}>
-          {copied ? t('已复制') : t('复制结果')}
+      {shown.length < rows.length && (
+        <button type="button" className="message-block-more" onClick={() => setOpen(true)}>
+          {t('展开全部 {count} 行', { count: rows.length })}
+          <Icon name="chevron" size={12} />
         </button>
-        {spec.note && <p>{spec.note}</p>}
-      </div>
-    </div>
+      )}
+    </>
   );
 }

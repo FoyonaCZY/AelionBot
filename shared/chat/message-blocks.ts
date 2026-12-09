@@ -1,29 +1,58 @@
 import { AppError } from '../errors';
 
-const BLOCK_TYPES = ['chart', 'metrics', 'table', 'timeline', 'callout', 'calculator'] as const;
+const BLOCK_TYPES = ['chart', 'metrics', 'table', 'timeline', 'callout', 'calculator', 'choices', 'form'] as const;
 
-const CHART_TYPES = ['line', 'bar', 'area', 'stacked-bar', 'pie', 'donut', 'sparkline'] as const;
+const CHART_TYPES = [
+  'line',
+  'bar',
+  'area',
+  'stacked-bar',
+  'stacked-area',
+  'horizontal-bar',
+  'pie',
+  'donut',
+  'sparkline',
+] as const;
 type ChartType = (typeof CHART_TYPES)[number];
+const SERIES_TYPES = ['bar', 'line', 'area'] as const;
 
-interface ChartSeries {
+export interface ChartSeries {
   name: string;
   values: Array<number | null>;
   color?: string;
+  /** Draws this series as bars, a line or an area whatever the chart type, to mix them in one chart. */
+  type?: (typeof SERIES_TYPES)[number];
+  /** On the right-hand axis, with its own scale (rightUnit). */
+  axis?: 'left' | 'right';
 }
 export interface ChartSpec {
   chartType: ChartType;
   categories: string[];
   series: ChartSeries[];
   unit?: string;
+  rightUnit?: string;
   yAxis?: { min?: number; max?: number };
   highlight?: number;
+  /** Targets, averages or thresholds drawn across the chart. */
+  referenceLines?: Array<{ value: number; label?: string; axis?: 'left' | 'right' }>;
 }
-interface MetricsSpec {
-  items: Array<{ label: string; value: string; delta?: string; tone?: 'up' | 'down' | 'flat' }>;
+export interface MetricsSpec {
+  items: Array<{
+    label: string;
+    value: string;
+    delta?: string;
+    tone?: 'up' | 'down' | 'flat';
+    hint?: string;
+    /** A few recent values, drawn as a small line in the card. */
+    trend?: number[];
+  }>;
 }
+type TableFormat = 'number' | 'percent' | 'currency' | 'delta' | 'bar';
 export interface TableSpec {
-  columns: Array<{ label: string; align?: 'left' | 'right' | 'center'; format?: 'number' | 'percent' | 'currency' }>;
+  columns: Array<{ label: string; align?: 'left' | 'right' | 'center'; format?: TableFormat }>;
   rows: Array<Array<string | number | null>>;
+  /** ISO code for currency columns; CNY when absent. */
+  currency?: string;
 }
 interface TimelineSpec {
   items: Array<{ time?: string; title: string; detail?: string; state?: 'done' | 'current' | 'pending' }>;
@@ -61,6 +90,30 @@ export interface CalculatorSpec {
   note?: string;
   action?: { label: string; template: string };
 }
+/** Answers the user can tap instead of typing; a tap sends the option's reply (or label) as their message. */
+export interface ChoicesSpec {
+  question?: string;
+  options: Array<{ label: string; description?: string; reply?: string }>;
+  multiple?: boolean;
+  submit?: string;
+}
+const FORM_FIELD_TYPES = ['text', 'textarea', 'number', 'select', 'multiselect', 'date', 'toggle'] as const;
+export interface FormField {
+  id: string;
+  label: string;
+  type: (typeof FORM_FIELD_TYPES)[number];
+  options?: string[];
+  required?: boolean;
+  placeholder?: string;
+  value?: string | number | boolean | string[];
+  unit?: string;
+}
+/** Details to collect from the user; submitting sends the answers as their message. */
+export interface FormSpec {
+  intro?: string;
+  fields: FormField[];
+  submit?: string;
+}
 
 interface BlockBase {
   id: string;
@@ -70,7 +123,7 @@ interface BlockBase {
   fallback: string;
   createdAt: string;
 }
-export interface ChartBlock extends BlockBase {
+interface ChartBlock extends BlockBase {
   type: 'chart';
   spec: ChartSpec;
 }
@@ -94,7 +147,16 @@ interface CalculatorBlock extends BlockBase {
   type: 'calculator';
   spec: CalculatorSpec;
 }
-export type MessageBlock = ChartBlock | MetricsBlock | TableBlock | TimelineBlock | CalloutBlock | CalculatorBlock;
+interface ChoicesBlock extends BlockBase {
+  type: 'choices';
+  spec: ChoicesSpec;
+}
+interface FormBlock extends BlockBase {
+  type: 'form';
+  spec: FormSpec;
+}
+export type MessageBlock =
+  ChartBlock | MetricsBlock | TableBlock | TimelineBlock | CalloutBlock | CalculatorBlock | ChoicesBlock | FormBlock;
 
 const BLOCK_MARKER = /\[\[block:([A-Za-z0-9_-]+)\]\]/g;
 export const stripBlockMarkers = (content: string) =>
@@ -339,20 +401,21 @@ function chartSpec(value: unknown): ChartSpec {
     categories = asArray(spec.categories, 'spec.categories').map((item, index) =>
       asText(item, `spec.categories[${index}]`, 60),
     );
-  if (!categories.length || categories.length > 60) fail('spec.categories', '需要 1–60 个分类');
+  if (!categories.length || categories.length > 120) fail('spec.categories', '需要 1–120 个分类');
   const series = asArray(spec.series, 'spec.series');
-  if (!series.length || series.length > 6) fail('spec.series', '需要 1–6 个序列');
+  if (!series.length || series.length > 8) fail('spec.series', '需要 1–8 个序列');
   const parsed = series.map((item, index) => {
     const entry = asObject(item, `spec.series[${index}]`),
       values = asArray(entry.values, `spec.series[${index}].values`);
     if (values.length !== categories.length) fail(`spec.series[${index}].values`, '长度必须与 categories 一致');
-    if (values.length > 60) fail(`spec.series[${index}].values`, '最多 60 个点');
     return {
       name: asText(entry.name, `spec.series[${index}].name`, 60),
       values: values.map((value, point) =>
         value === null ? null : asNumber(value, `spec.series[${index}].values[${point}]`),
       ),
       ...(entry.color ? { color: asText(entry.color, `spec.series[${index}].color`, 32) } : {}),
+      ...(entry.type ? { type: oneOf(entry.type, SERIES_TYPES, `spec.series[${index}].type`) } : {}),
+      ...(entry.axis ? { axis: oneOf(entry.axis, ['left', 'right'] as const, `spec.series[${index}].axis`) } : {}),
     };
   });
   if (['pie', 'donut'].includes(chartType)) {
@@ -364,6 +427,25 @@ function chartSpec(value: unknown): ChartSpec {
     categories,
     series: parsed,
     ...(spec.unit ? { unit: asText(spec.unit, 'spec.unit', 20) } : {}),
+    ...(spec.rightUnit ? { rightUnit: asText(spec.rightUnit, 'spec.rightUnit', 20) } : {}),
+    ...(spec.referenceLines !== undefined
+      ? {
+          referenceLines: (() => {
+            const lines = asArray(spec.referenceLines, 'spec.referenceLines');
+            if (lines.length > 4) fail('spec.referenceLines', '最多 4 条');
+            return lines.map((item, index) => {
+              const entry = asObject(item, `spec.referenceLines[${index}]`);
+              return {
+                value: asNumber(entry.value, `spec.referenceLines[${index}].value`),
+                ...(entry.label ? { label: asText(entry.label, `spec.referenceLines[${index}].label`, 40) } : {}),
+                ...(entry.axis
+                  ? { axis: oneOf(entry.axis, ['left', 'right'] as const, `spec.referenceLines[${index}].axis`) }
+                  : {}),
+              };
+            });
+          })(),
+        }
+      : {}),
     ...(isObject(spec.yAxis)
       ? {
           yAxis: {
@@ -387,17 +469,28 @@ function chartSpec(value: unknown): ChartSpec {
 function metricsSpec(value: unknown): MetricsSpec {
   const spec = asObject(value, 'spec'),
     items = asArray(spec.items, 'spec.items');
-  if (!items.length || items.length > 4) fail('spec.items', '需要 1–4 个指标');
+  if (!items.length || items.length > 6) fail('spec.items', '需要 1–6 个指标');
   return {
     items: items.map((item, index) => {
-      const entry = asObject(item, `spec.items[${index}]`);
+      const entry = asObject(item, `spec.items[${index}]`),
+        // A number is shown as written.
+        value = typeof entry.value === 'number' ? String(entry.value) : entry.value;
+      const trend =
+        entry.trend === undefined
+          ? undefined
+          : asArray(entry.trend, `spec.items[${index}].trend`).map((point, at) =>
+              asNumber(point, `spec.items[${index}].trend[${at}]`),
+            );
+      if (trend && (trend.length < 2 || trend.length > 60)) fail(`spec.items[${index}].trend`, '需要 2–60 个数');
       return {
         label: asText(entry.label, `spec.items[${index}].label`, 40),
-        value: asText(entry.value, `spec.items[${index}].value`, 40),
+        value: asText(value, `spec.items[${index}].value`, 40),
         ...(entry.delta ? { delta: asText(entry.delta, `spec.items[${index}].delta`, 40) } : {}),
         ...(entry.tone
           ? { tone: oneOf(entry.tone, ['up', 'down', 'flat'] as const, `spec.items[${index}].tone`) }
           : {}),
+        ...(entry.hint ? { hint: asText(entry.hint, `spec.items[${index}].hint`, 80) } : {}),
+        ...(trend ? { trend } : {}),
       };
     }),
   };
@@ -417,12 +510,21 @@ function tableSpec(value: unknown): TableSpec {
         ? { align: oneOf(entry.align, ['left', 'right', 'center'] as const, `spec.columns[${index}].align`) }
         : {}),
       ...(entry.format
-        ? { format: oneOf(entry.format, ['number', 'percent', 'currency'] as const, `spec.columns[${index}].format`) }
+        ? {
+            format: oneOf(
+              entry.format,
+              ['number', 'percent', 'currency', 'delta', 'bar'] as const,
+              `spec.columns[${index}].format`,
+            ),
+          }
         : {}),
     };
   });
+  if (spec.currency !== undefined && (typeof spec.currency !== 'string' || !/^[A-Za-z]{3}$/.test(spec.currency)))
+    fail('spec.currency', '必须是三位货币代码，如 CNY、USD');
   return {
     columns: parsedColumns,
+    ...(typeof spec.currency === 'string' ? { currency: spec.currency.toUpperCase() } : {}),
     rows: rows.map((row, index) => {
       const cells = asArray(row, `spec.rows[${index}]`);
       if (cells.length > parsedColumns.length) fail(`spec.rows[${index}]`, '单元格数量超过列数');
@@ -533,6 +635,106 @@ function calculatorSpec(value: unknown): CalculatorSpec {
   return parsed;
 }
 
+function choicesSpec(value: unknown): ChoicesSpec {
+  const spec = asObject(value, 'spec'),
+    options = asArray(spec.options, 'spec.options');
+  if (options.length < 2 || options.length > 8) fail('spec.options', '需要 2–8 个选项');
+  return {
+    ...(spec.question ? { question: asText(spec.question, 'spec.question', 200) } : {}),
+    options: options.map((item, index) => {
+      // A bare string is an option with only a label.
+      const entry = typeof item === 'string' ? { label: item } : asObject(item, `spec.options[${index}]`);
+      return {
+        label: asText(entry.label, `spec.options[${index}].label`, 60),
+        ...(entry.description
+          ? { description: asText(entry.description, `spec.options[${index}].description`, 160) }
+          : {}),
+        ...(entry.reply ? { reply: asText(entry.reply, `spec.options[${index}].reply`, 500) } : {}),
+      };
+    }),
+    ...(spec.multiple === true ? { multiple: true } : {}),
+    ...(spec.submit ? { submit: asText(spec.submit, 'spec.submit', 20) } : {}),
+  };
+}
+
+function formSpec(value: unknown): FormSpec {
+  const spec = asObject(value, 'spec'),
+    fields = asArray(spec.fields, 'spec.fields');
+  if (!fields.length || fields.length > 10) fail('spec.fields', '需要 1–10 个字段');
+  const parsed = fields.map((item, index): FormField => {
+    const entry = asObject(item, `spec.fields[${index}]`),
+      path = `spec.fields[${index}]`,
+      type = oneOf(entry.type ?? 'text', FORM_FIELD_TYPES, `${path}.type`),
+      choice = type === 'select' || type === 'multiselect';
+    const options = choice
+      ? asArray(entry.options, `${path}.options`).map((option, at) => asText(option, `${path}.options[${at}]`, 60))
+      : undefined;
+    if (options && (options.length < 2 || options.length > 12)) fail(`${path}.options`, '需要 2–12 个选项');
+    let initial: FormField['value'];
+    if (entry.value !== undefined && entry.value !== null) {
+      if (type === 'toggle') initial = entry.value === true;
+      else if (type === 'number') initial = asNumber(entry.value, `${path}.value`);
+      else if (type === 'multiselect')
+        initial = asArray(entry.value, `${path}.value`).filter(
+          (option): option is string => typeof option === 'string' && Boolean(options?.includes(option)),
+        );
+      else initial = asText(String(entry.value), `${path}.value`, 2000);
+    }
+    return {
+      id: asText(entry.id ?? `field${index + 1}`, `${path}.id`, 40),
+      label: asText(entry.label, `${path}.label`, 60),
+      type,
+      ...(options ? { options } : {}),
+      ...(entry.required === true ? { required: true } : {}),
+      ...(entry.placeholder ? { placeholder: asText(entry.placeholder, `${path}.placeholder`, 100) } : {}),
+      ...(initial !== undefined ? { value: initial } : {}),
+      ...(entry.unit ? { unit: asText(entry.unit, `${path}.unit`, 12) } : {}),
+    };
+  });
+  if (new Set(parsed.map((field) => field.id)).size !== parsed.length) fail('spec.fields', '字段 id 不能重复');
+  return {
+    ...(spec.intro ? { intro: asText(spec.intro, 'spec.intro', 300) } : {}),
+    fields: parsed,
+    ...(spec.submit ? { submit: asText(spec.submit, 'spec.submit', 20) } : {}),
+  };
+}
+
+/** The message a choices block sends for the chosen options. */
+export function choicesReply(spec: ChoicesSpec, chosen: number[]) {
+  const picked = chosen.map((index) => spec.options[index]).filter(Boolean);
+  if (!spec.multiple || picked.length === 1) return picked[0] ? picked[0].reply || picked[0].label : '';
+  return picked.map((option) => option.reply || option.label).join('、');
+}
+
+export type FormValues = Record<string, string | number | boolean | string[] | undefined>;
+/** Whether a field holds an answer. */
+export const formFieldFilled = (field: FormField, value: FormValues[string]) =>
+  field.type === 'toggle'
+    ? true
+    : Array.isArray(value)
+      ? value.length > 0
+      : typeof value === 'number'
+        ? Number.isFinite(value)
+        : typeof value === 'string' && value.trim() !== '';
+/** The message a form sends: one "label: answer" line per filled field, under the form's title. */
+export function formReply(spec: FormSpec, values: FormValues, title?: string) {
+  const lines = spec.fields
+    .filter((field) => formFieldFilled(field, values[field.id]))
+    .map((field) => {
+      const value = values[field.id],
+        text =
+          field.type === 'toggle'
+            ? value
+              ? '是'
+              : '否'
+            : Array.isArray(value)
+              ? value.join('、')
+              : `${String(value).trim()}${field.unit ? ' ' + field.unit : ''}`;
+      return `${field.label}：${text}`;
+    });
+  return [title, ...lines].filter(Boolean).join('\n');
+}
+
 const MAX_BLOCK_BYTES = 64 * 1024;
 
 export function createMessageBlock(input: unknown, id: string, createdAt: string): MessageBlock {
@@ -551,7 +753,11 @@ export function createMessageBlock(input: unknown, id: string, createdAt: string
               ? timelineSpec(value.spec)
               : type === 'callout'
                 ? calloutSpec(value.spec)
-                : calculatorSpec(value.spec);
+                : type === 'choices'
+                  ? choicesSpec(value.spec)
+                  : type === 'form'
+                    ? formSpec(value.spec)
+                    : calculatorSpec(value.spec);
   const block = {
     id,
     type,
@@ -570,7 +776,7 @@ export function createMessageBlock(input: unknown, id: string, createdAt: string
 
 /** Fence languages that show as something other than code. */
 export const VISUAL_FENCES: readonly string[] = ['widget', ...BLOCK_TYPES];
-const VISUAL_FENCE = /^```(widget|chart|metrics|table|timeline|callout|calculator)[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
+const VISUAL_FENCE = new RegExp(`^\`\`\`(${VISUAL_FENCES.join('|')})[ \\t]*\\n([\\s\\S]*?)^\`\`\`[ \\t]*$`, 'gm');
 
 /** A data fence as a block: its spec checked as message_block checked it, and a text version for chat apps. */
 export function inlineBlock(type: string, source: string, id = 'inline'): MessageBlock {
@@ -642,7 +848,45 @@ function blockText(block: MessageBlock): string {
         (block.spec.note ? `。${block.spec.note}` : '')
       );
     }
+    case 'choices':
+      return [
+        head + (block.spec.question || ''),
+        ...block.spec.options.map(
+          (option, index) => `${index + 1}. ${option.label}${option.description ? ' — ' + option.description : ''}`,
+        ),
+      ]
+        .filter(Boolean)
+        .join('\n');
+    case 'form':
+      return [
+        head + (block.spec.intro || ''),
+        ...block.spec.fields.map(
+          (field) =>
+            `- ${field.label}${field.options ? `（${field.options.join(' / ')}）` : ''}${field.required ? ' *' : ''}`,
+        ),
+      ]
+        .filter(Boolean)
+        .join('\n');
   }
+}
+
+const tsvCell = (value: string | number | null | undefined) =>
+  value === null || value === undefined ? '' : String(value).replace(/[\t\r\n]+/g, ' ');
+/** A chart's or table's numbers as tab-separated rows, which spreadsheets paste as cells. */
+export function blockTsv(block: MessageBlock) {
+  const rows: Array<Array<string | number | null | undefined>> =
+    block.type === 'chart'
+      ? [
+          ['', ...block.spec.series.map((series) => series.name)],
+          ...block.spec.categories.map((category, index) => [
+            category,
+            ...block.spec.series.map((series) => series.values[index]),
+          ]),
+        ]
+      : block.type === 'table'
+        ? [block.spec.columns.map((column) => column.label), ...block.spec.rows]
+        : [[blockText(block)]];
+  return rows.map((row) => row.map(tsvCell).join('\t')).join('\n');
 }
 
 /** The visible text of a widget's HTML, or a pointer to the app when it has none. */
