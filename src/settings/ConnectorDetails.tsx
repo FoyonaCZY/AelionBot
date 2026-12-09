@@ -195,6 +195,17 @@ export function ConnectorDetails({
               ))}
             </Select>
           </label>
+          {connector.platform === 'wecom' && (
+            <label title={t('让 Bot 使用这个企业微信的日程、会议、待办、文档、邮件、微盘、通讯录和消息')}>
+              <span>{t('办公能力')}</span>
+              <PluginSwitch
+                name={t('办公能力')}
+                enabled={connector.office !== false}
+                disabled={pending}
+                onChange={() => void update({ office: connector.office === false })}
+              />
+            </label>
+          )}
         </div>
       </section>
       <section className="plugin-group" aria-labelledby="connector-people">

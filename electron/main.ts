@@ -95,6 +95,7 @@ import { LayaRuntime } from './core/model/laya-runtime';
 import { LayaFeature } from './core/model/laya-feature';
 import { ChatPinQueue } from './core/agent/chat-pins';
 import { Connectors } from './core/connectors/connector-hub';
+import { WecomOffice } from './core/connectors/wecom-office';
 import { loadLarkSdk } from './core/connectors/adapters/feishu';
 import { BackgroundTray } from './windows/background-tray';
 import { DataBackup } from './core/backup/backup-service';
@@ -1354,6 +1355,8 @@ async function initialize() {
     lark: () => loadLarkSdk(__dirname),
   });
   connectors.start();
+  // The office capabilities of the WeCom account behind a Bot's WeCom connector, through the same smart bot.
+  generalHarness.setWecomOffice(new WecomOffice({ credentials: (botId) => connectors?.wecomOffice(botId) }));
   tray = new BackgroundTray({
     icon: join(app.getAppPath(), 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     window: () => window,

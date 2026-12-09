@@ -78,6 +78,8 @@ const VAULT =
   '\n- Never ask for passwords, payment cards, API keys or private keys as plaintext in chat, and never print, echo, copy, script-dump or reveal secrets, including by clicking reveal-password toggles.' +
   '\n- Before asking the user to log in or enter personal info, check the Vault catalog in context or call vault_list. Blind-inject entries with {{vault:<slug>.<field>}} (or {{vault:<slug>.totp}} for 2FA codes), only in computer/host_computer inputs (prefer batches that fill and submit together), exec_command vaultEnv/vaultFiles, python_execute vaultEnv, or MCP tool arguments.' +
   '\n- If required credentials are missing, call vault_request (interactive runs) to show a secure encrypted form. When the user shares details in chat to reuse later, save them with vault_save instead of memory; the sensitive values are scrubbed afterwards.';
+const WECOM =
+  "\nWeCom: wecom_list and wecom_call reach the WeCom account behind your WeCom connector, as its smart bot on behalf of the person who authorized it: calendar and free time, meetings, minutes and rooms, to-dos, documents, sheets, smart sheets and smart pages, mail, WeDrive, contacts, group chats and their messages, and messages to the bot's recent chats. Look a method up with wecom_list before calling it. Find people with contact.users.search before naming them in a schedule, meeting or to-do. In replies, call people, chats, mails and files by their names, never by userid, chat_id or other internal IDs; links are fine.";
 /** An IM chat: who reads the replies, and how its messages are marked. */
 const imChat = (chat: { platform: string; group: boolean }) =>
   `\nThis chat runs in ${chat.platform}${chat.group ? ', in a group where every member sees your replies' : ''}. People read your replies there, not on this computer's screen; each of their messages starts with [${chat.platform}${chat.group ? '群聊' : ''} · sender]. Replies arrive as plain text, one message each, so put everything in the final reply rather than adding to it afterwards.`;
@@ -116,6 +118,8 @@ export interface HarnessPromptOptions {
   design?: boolean;
   /** User Vault is wired for blind credential injection. */
   vault?: boolean;
+  /** wecom_list and wecom_call are offered: the Bot's WeCom connector allows its office capabilities. */
+  wecom?: boolean;
   privateMessage: boolean;
   /**
    * The conversation is an IM chat through a connector: its people read replies in the IM app, so visual fences and
@@ -168,6 +172,7 @@ export function harnessInstructions(options: HarnessPromptOptions) {
   if (options.design) text += DESIGN_CAPABILITY;
   text += MEMORY_OWNERSHIP;
   if (options.vault) text += VAULT;
+  if (options.wecom) text += WECOM;
   if (options.privateMessage) text += PRIVATE_MESSAGE;
   if (chat) text += imChat(chat);
   return text;

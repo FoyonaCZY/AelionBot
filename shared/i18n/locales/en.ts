@@ -2700,6 +2700,9 @@ export const en: Record<string, string> = {
   最近消息: 'Last message',
   未连接: 'Not connected',
   本机权限: 'Local permissions',
+  办公能力: 'Office tools',
+  '让 Bot 使用这个企业微信的日程、会议、待办、文档、邮件、微盘、通讯录和消息':
+    'Let the Bot use this WeCom account’s calendar, meetings, to-dos, documents, mail, WeDrive, contacts and messages',
   '来自{platform}': 'From {platform}',
   '正在生成二维码…': 'Generating QR code…',
   添加: 'Add',

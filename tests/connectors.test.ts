@@ -121,6 +121,34 @@ test('text helpers split at line ends within a byte limit and flatten Markdown f
   );
 });
 
+test('a WeCom connector lends its smart bot to the bound Bot for office capabilities until switched off', (t) => {
+  const { store, bot, connectors } = fixture(t);
+  const other = store.createBot('别的 Bot', '');
+  const id = connectors.add({
+    botId: bot.id,
+    permissionMode: 'ask',
+    credentials: { platform: 'wecom', botId: 'aibot-1', secret: 'secret-1' },
+  });
+  assert.equal(connectors.snapshot().connectors[0].office, true);
+  assert.deepEqual(connectors.wecomOffice(bot.id), { connectorId: id, botId: 'aibot-1', secret: 'secret-1' });
+  assert.equal(connectors.wecomOffice(other.id), undefined);
+
+  connectors.update({ id, office: false });
+  assert.equal(connectors.snapshot().connectors[0].office, false);
+  assert.equal(connectors.wecomOffice(bot.id), undefined);
+  connectors.update({ id, office: true });
+  connectors.update({ id, enabled: false });
+  assert.equal(connectors.wecomOffice(bot.id), undefined, 'a switched-off connector lends nothing');
+
+  const feishu = connectors.add({
+    botId: bot.id,
+    permissionMode: 'ask',
+    credentials: { platform: 'feishu', appId: 'cli_x', appSecret: 's' },
+  });
+  assert.equal(connectors.snapshot().connectors.find((item) => item.id === feishu)?.office, undefined);
+  assert.throws(() => connectors.update({ id: feishu, office: true }), { code: 'connector.input_invalid' });
+});
+
 test('a manual connector pairs its first sender as owner, then routes their messages to a work session', async (t) => {
   const { store, bot, adapter, connectors, sent, modes } = fixture(t);
   const id = connectors.add({

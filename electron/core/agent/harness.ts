@@ -73,6 +73,7 @@ import { chatInputText, validateChatInput } from './chat-input';
 import { CONNECTOR_PLATFORM_NAMES, connectorSenderLabel } from '../../../shared/types/connector-types';
 import { ReplyStreams, type StreamTarget } from './reply-streams';
 import { skillCatalog } from '../extensions/skill-catalog';
+import type { WecomOffice } from '../connectors/wecom-office';
 import { Attachments } from '../attachments/attachments';
 import { hostedGeneratedImages } from '../tools/hosted-tools';
 import { ContentPolicyError, quarantinePolicyContext } from '../model/model-content-policy';
@@ -319,6 +320,20 @@ export class Harness {
     this.knowledge = access;
   }
   private vault?: VaultService;
+  private wecom?: WecomOffice;
+  /** Office capabilities of the WeCom accounts behind the Bots' WeCom connectors. */
+  setWecomOffice(office: WecomOffice) {
+    this.wecom = office;
+  }
+  /**
+   * Whether this run may use the WeCom office tools: the Bot has a WeCom connector that allows them, and the run is
+   * not answering another Bot or someone other than the connector's owner, since they act on the owner's account.
+   */
+  private offersWecom(botId: string, run: RunRecord, options: HarnessRunOptions) {
+    if (!this.wecom?.available(botId) || options.peerOrigin) return false;
+    const connector = this.store.humanRunMessage(run.id)?.connector;
+    return !(connector && !connector.owner);
+  }
   private vaultResolver?: VaultResolver;
   private vaultRunScopes = new Map<
     string,
@@ -1011,6 +1026,11 @@ export class Harness {
           history: Boolean(cognition) && !this.disabledTools.has('history_search'),
           web: !this.disabledTools.has('web_read'),
           vault: Boolean(this.vault) && !(speaker && !speaker.owner) && !(privateSessionId && options.peerOrigin),
+          // Compact tool menus leave the WeCom tools out too.
+          wecom:
+            this.offersWecom(botId, run, options) &&
+            !this.disabledTools.has('wecom_call') &&
+            (modelConfig.contextTokens >= COMPACT_CONTEXT_THRESHOLD || Boolean(privateSessionId)),
           privateMessage: Boolean(privateSessionId && options.peerOrigin?.kind !== 'peer_summary'),
           ...(imChat
             ? { imChat: { platform: CONNECTOR_PLATFORM_NAMES[imChat.platform], group: Boolean(imChat.isGroup) } }
@@ -2438,6 +2458,7 @@ export class Harness {
             !(
               this.store.humanRunMessage(run.id)?.connector && !this.store.humanRunMessage(run.id)!.connector!.owner
             ))) &&
+        (!t.function.name.startsWith('wecom_') || this.offersWecom(botId, run, options)) &&
         (t.function.name !== 'vault_request' ||
           (Boolean(this.vault) &&
             Boolean(this.interactions) &&
@@ -2809,6 +2830,7 @@ export class Harness {
       knowledge: this.knowledge,
       vault: this.vault,
       vaultResolver: this.vaultResolver,
+      wecom: this.wecom,
       vaultContext: (botId, runId, options) => this.buildVaultBaseContext(botId, runId, options),
       changed: () => this.changed(),
       callableTools: (runId) => this.callableTools.get(runId),

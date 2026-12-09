@@ -20,6 +20,7 @@ import { VAULT_HANDLERS } from './vault';
 import { VIDEO_STUDIO_HANDLERS } from './video-studio';
 import { WEB_HANDLERS } from './web';
 import { WIDGET_HANDLERS } from './widgets';
+import { WECOM_HANDLERS } from './wecom';
 import { AppError } from '../../../../../shared/errors';
 import { MCP_NATIVE_PREFIX } from '../../../extensions/mcp-native';
 
@@ -43,6 +44,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   ...VAULT_HANDLERS,
   ...VIDEO_STUDIO_HANDLERS,
   ...BROWSER_HANDLERS,
+  ...WECOM_HANDLERS,
 };
 
 /** Handlers for tool namespaces, tried in order. */

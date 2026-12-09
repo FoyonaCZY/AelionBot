@@ -290,6 +290,11 @@ export class Connectors {
       for (const session of this.sessions(connector.id))
         this.deps.setPermission(session.botId, session.id, connector.permissionMode);
     }
+    if (input.office !== undefined) {
+      if (typeof input.office !== 'boolean' || connector.platform !== 'wecom')
+        throw new AppError('connector.input_invalid', '无效设置');
+      connector.office = input.office;
+    }
     if (input.removeAllowed !== undefined) {
       if (!Array.isArray(input.removeAllowed)) throw new AppError('connector.input_invalid', '无效设置');
       connector.allowed = connector.allowed.filter((person) => !input.removeAllowed!.includes(person.id));
@@ -317,6 +322,25 @@ export class Connectors {
     this.saved.data.connectors = this.saved.data.connectors.filter((item) => item.id !== connector.id);
     this.saved.save();
     this.deps.changed();
+  }
+  /**
+   * The WeCom smart bot whose office capabilities the Bot may use: the first enabled WeCom connector bound to it that
+   * allows them.
+   */
+  wecomOffice(botId: string) {
+    const connector = this.saved.data.connectors.find(
+      (item) => item.platform === 'wecom' && item.botId === botId && item.enabled && item.office !== false,
+    );
+    if (!connector) return;
+    let credentials: { botId?: string; secret?: string };
+    try {
+      credentials = this.saved.credentials(connector);
+    } catch {
+      return;
+    }
+    return credentials.botId && credentials.secret
+      ? { connectorId: connector.id, botId: credentials.botId, secret: credentials.secret }
+      : undefined;
   }
   reconnect(id: string) {
     const connector = this.find(id);

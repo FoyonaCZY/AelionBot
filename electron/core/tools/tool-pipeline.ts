@@ -21,6 +21,7 @@ export const READ_TOOLS = new Set([
   'goal_read',
   'mcp_list_servers',
   'mcp_list_tools',
+  'wecom_list',
   'mcp_list_resources',
   'mcp_read_resource',
   'mcp_list_prompts',

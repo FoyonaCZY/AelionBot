@@ -99,6 +99,9 @@ export const CORE_ACTIVE_TOOLS: ReadonlySet<string> = new Set([
   'vault_request',
   // Video Studio entry tool (remaining video_* tools auto-activate on project creation or when video projects exist)
   'video_project_create',
+  // The office capabilities of the Bot's WeCom connector (only in availableTools when it has one that allows them)
+  'wecom_list',
+  'wecom_call',
 ]);
 
 /** Video Studio tools auto-activated once video_project_create runs or when the Bot has existing video projects. */

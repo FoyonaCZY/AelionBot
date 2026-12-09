@@ -20,6 +20,7 @@ import { WIDGET_TOOLS } from './definitions/widgets';
 import { VAULT_TOOLS } from './definitions/vault';
 import { VIDEO_STUDIO_TOOLS } from './definitions/video-studio';
 import { BROWSER_TOOLS } from './definitions/browser';
+import { WECOM_TOOLS } from './definitions/wecom';
 
 // The order is part of the model request (and its prompt cache); append new tools instead of reordering.
 export const TOOLS: ToolDefinition[] = [
@@ -53,4 +54,5 @@ export const TOOLS: ToolDefinition[] = [
   ...VAULT_TOOLS,
   ...VIDEO_STUDIO_TOOLS,
   ...BROWSER_TOOLS,
+  ...WECOM_TOOLS,
 ];

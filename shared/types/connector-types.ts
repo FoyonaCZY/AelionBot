@@ -55,6 +55,11 @@ export interface ConnectorView {
    * a Slack workspace and app. Never a secret.
    */
   account: string;
+  /**
+   * WeCom only: the bound Bot may use the account's office capabilities (calendar, meetings, todos, documents, mail,
+   * WeDrive, contacts and messages) through its smart bot.
+   */
+  office?: boolean;
   createdAt: string;
   lastMessageAt?: string;
 }
@@ -124,6 +129,8 @@ export interface ConnectorUpdateInput {
   enabled?: boolean;
   botId?: string;
   permissionMode?: HostPermissionMode;
+  /** WeCom: whether the bound Bot may use the account's office capabilities. */
+  office?: boolean;
   /** Removes these people from the allowed list. */
   removeAllowed?: string[];
 }

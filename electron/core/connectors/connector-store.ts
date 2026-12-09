@@ -32,6 +32,8 @@ export interface StoredConnector {
   state?: Record<string, string>;
   /** Recent platform message IDs, so a redelivery after a restart is not handled twice. */
   seen?: string[];
+  /** WeCom: false when the bound Bot may not use the account's office capabilities (absent means it may). */
+  office?: boolean;
 }
 interface ConnectorFile {
   version: 1;
@@ -116,6 +118,7 @@ export function connectorView(
       requestedAt,
     })),
     account: connector.account,
+    ...(connector.platform === 'wecom' ? { office: connector.office !== false } : {}),
     createdAt: connector.createdAt,
     ...(connector.lastMessageAt ? { lastMessageAt: connector.lastMessageAt } : {}),
   };

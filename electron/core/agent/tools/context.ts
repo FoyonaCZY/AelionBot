@@ -30,6 +30,7 @@ import type { SpeechService } from '../../speech/speech-service';
 import type { KnowledgeAccess } from '../../knowledge/knowledge-service';
 import type { VaultService } from '../../vault/vault-service';
 import type { VaultResolutionContext, VaultResolver } from '../../vault/vault-resolver';
+import type { WecomOffice } from '../../connectors/wecom-office';
 
 /** The Harness collaborators tool handlers may use; optional ones depend on how the app was wired. */
 export interface ToolDeps {
@@ -74,6 +75,8 @@ export interface ToolDeps {
   speech?: SpeechService;
   /** The user's knowledge bases; absent where the app was wired without them (the command line). */
   knowledge?: KnowledgeAccess;
+  /** The office capabilities of the WeCom account behind a Bot's WeCom connector; absent where not wired. */
+  wecom?: WecomOffice;
   /** User secret Vault and blind-injection resolver; absent in isolated unit setups. */
   vault?: VaultService;
   vaultResolver?: VaultResolver;
