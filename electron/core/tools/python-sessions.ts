@@ -81,6 +81,10 @@ export class PythonSessions {
     if (result.exitCode !== 0) throw Error(result.stderr || 'Python 会话管理失败');
     return JSON.parse(result.stdout);
   }
+  /** The Bot's open session; a Bot keeps at most one. */
+  current(botId: string) {
+    return this.store.data.pythonSessions!.find((s) => s.botId === botId && !s.closed);
+  }
   async start(botId: string, runId: string, signal: AbortSignal) {
     this.store.bot(botId);
     const existing = this.store.data.pythonSessions!.find((s) => s.botId === botId && !s.closed);

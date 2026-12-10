@@ -18,19 +18,8 @@ export const CHECKPOINT_TOOLS: ToolDefinition[] = [
 
 export const SEARCH_TOOLS: ToolDefinition[] = [
   tool(
-    'list_directory',
-    '分页列出目录的直接子项。location 省略表示用户本机，只有 vm 才列出 Linux 工作电脑。path 省略时，本机用会话工作目录，工作电脑用当前 Bot 目录。offset 为项目偏移，limit 默认 250。返回 total、nextOffset 和 eof。',
-    {
-      path: string,
-      location,
-      offset: { type: 'integer', minimum: 0 },
-      limit: { type: 'integer', minimum: 1, maximum: 1000 },
-    },
-    [],
-  ),
-  tool(
     'find_files',
-    '按 glob 查找文件，例如 **/*.go、src/**/*.ts。location 省略表示用户本机，只有 vm 才查找 Linux 工作电脑。path 默认本机会话工作目录。本机遵守检索目录内的 .gitignore，跳过依赖缓存、凭据和符号链接。返回 files 及 nextOffset/eof；scanLimited=true 时请缩小范围。',
+    '按 glob 查找文件，例如 **/*.go、src/**/*.ts；省略 pattern 时分页列出 path 目录的直接子项，返回 total。location 省略表示用户本机，只有 vm 才查找 Linux 工作电脑。path 默认本机会话工作目录，工作电脑为当前 Bot 目录。本机遵守检索目录内的 .gitignore，跳过依赖缓存、凭据和符号链接。返回 nextOffset/eof；scanLimited=true 时请缩小范围。',
     {
       path: string,
       location,
@@ -39,7 +28,7 @@ export const SEARCH_TOOLS: ToolDefinition[] = [
       offset: { type: 'integer', minimum: 0, maximum: 20000 },
       limit: { type: 'integer', minimum: 1, maximum: 200 },
     },
-    ['pattern'],
+    [],
   ),
   tool(
     'search_files',

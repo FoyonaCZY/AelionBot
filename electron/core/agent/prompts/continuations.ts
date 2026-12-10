@@ -3,15 +3,11 @@
 export const prematureAnswer = (count: number, instruction: string) =>
   `本次答复尚未交付（连续第 ${count} 次）。${instruction}`;
 export const runningTerminals = (terminals: unknown[]) =>
-  '以下终端仍在运行，请 terminal_read 检查或 terminal_stop 停止，不能仅凭启动成功交付：' + JSON.stringify(terminals);
-export const missingDelegationReceipt = (task: unknown) =>
-  '当前委托还没有执行回执。请先调用 delegation_receipt，逐项说明验收结果并引用实际证据；遇到阻碍则记录 blocked。委托内容：' +
-  JSON.stringify(task);
+  '以下命令仍在运行：用 write_stdin 读取新输出，等它结束或用 exec_stop 停止；需要在任务结束后继续运行的，用 exec_command purpose=service 启动。' +
+  JSON.stringify(terminals);
 export const unfinishedPython = (sessions: unknown[]) =>
-  'Python 代码仍未核对完成，请用 python_session poll 取回结果，不要重新执行：' + JSON.stringify(sessions);
-export const unfinishedProcesses = (processes: unknown[]) =>
-  '以下后台任务尚未核对完成，请用 process_wait/status 检查状态、日志与退出码，不能仅凭启动成功交付：' +
-  JSON.stringify(processes);
+  'Python 会话里还有代码没取回结果：用 python_execute 传入它的 requestId 取回，不要重新执行代码。' +
+  JSON.stringify(sessions);
 export const GROUP_PLAN_INCOMPLETE =
   '群任务计划仍有未完成步骤。继续实际执行并用 plan_update 保存真实证据，或明确记录阻碍；不要只回复稍后处理。';
 export const PLAN_INCOMPLETE =
@@ -24,7 +20,11 @@ export const MEMORY_NEEDS_MAIN_TASK =
 export const MEMORY_NOT_SAVED =
   '原始用户明确要求你记住这项偏好，但还没有成功的 memory 操作。请调用 memory 保存到自己的记忆，确认 saved 或 duplicate 后再回复。';
 export const unresolvedFailures = (failures: Array<[string, string]>) =>
-  `执行环境确认以下操作仍有未解决记录：${JSON.stringify(failures)}。不要宣称已完成。同一目标重试成功可解决原失败；采用替代方案时，用 execution_resolve 引用后续成功执行的 executionId 并说明依据。用 execution_list 核对。另一文件或无关命令成功不能证明问题已解决。用户已经看到刚才的可见答复，不要说「上一轮已经说过」来代替；若还要补充，直接写给用户。`;
+  `这些操作失败后还没有成功重做：${JSON.stringify(failures)}。如果它们影响结果，先修复再答复；不影响就在答复里用一句话说明，不需要为此调用工具。刚才的答复已显示为过程记录，最终答复要完整写给用户。`;
+export const deliveryFailed = (failures: Array<[string, string]>) =>
+  `这些交付没有成功：${JSON.stringify(failures)}。按失败原因修正后重新交付，成功后再答复；不要在答复里说已经交付。刚才的答复已显示为过程记录。`;
+export const runLimitsNearing = (spent: string) =>
+  `本次运行已用 ${spent}，快到上限了。把已经完成的部分整理好交付，并说明还剩哪些没做。`;
 export const mentionCheckFailed = (message: string) =>
   '应用的 @ 身份检查未通过：' +
   message +

@@ -201,11 +201,10 @@ test('resume keeps the original human request and execution evidence and does no
           inputBudget: 25344,
           modelKey: contextModelKey(f.store.modelFor(f.bot.id)),
         });
-      if (!messages.some((item) => item.tool_calls?.some((call) => call.function.name === 'execution_list')))
-        return call('execution_list', {});
-      seenEvidence = messages.some(
-        (item) => item.role === 'tool' && item.content?.includes('file_write') && item.content.includes('succeeded'),
-      );
+      // The resumed run carries the earlier write and its result, so it checks instead of writing again.
+      seenEvidence =
+        messages.some((item) => item.tool_calls?.some((call) => call.function.name === 'file_write')) &&
+        messages.some((item) => item.role === 'tool' && Boolean(item.content?.includes('executionId')));
       return answer('文件已写入并核对。');
     },
   } as unknown as ModelClient;

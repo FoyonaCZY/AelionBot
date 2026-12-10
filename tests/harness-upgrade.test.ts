@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { Store } from '../electron/core/storage/store';
 import { SkillLibrary } from '../electron/core/extensions/skill-library';
 import { StateDatabase } from '../electron/core/storage/state-database';
-import { readPipeline } from '../electron/core/tools/tool-pipeline';
 import { FileCheckpoints } from '../electron/core/tools/file-checkpoints';
 import { Interactions } from '../electron/core/agent/interactions';
 import { DEFAULT_RUNTIME } from '../shared/types/runtime-types';
@@ -42,42 +41,6 @@ test('unchanged skills do not produce versions; patch and resource overwrites re
   assert.throws(() => library.writeResource(bot.id, first.id, 'references/../../escape', 'x'), {
     code: 'skill.path_invalid',
   });
-});
-test('read pipelines respect concurrency, dependencies and reject mutations before dispatch', async () => {
-  let active = 0,
-    peak = 0;
-  const result = await readPipeline(
-    [
-      { id: 'a', tool: 'file_read', args: { path: 'a' } },
-      { id: 'b', tool: 'file_read', args: { path: 'b' } },
-      { id: 'c', tool: 'file_read', dependsOn: ['a'], args: { path: { $from: 'a', path: 'next' } } },
-    ],
-    2,
-    new AbortController().signal,
-    async (_name, args) => {
-      active++;
-      peak = Math.max(peak, active);
-      await new Promise((r) => setTimeout(r, 5));
-      active--;
-      return { next: args.path + '-next' };
-    },
-  );
-  assert.ok(peak >= 2);
-  assert.equal((result.results.c?.result as any)?.next, 'a-next-next');
-  assert.equal(result.isError, false);
-  let called = false;
-  await assert.rejects(
-    readPipeline(
-      [{ id: 'x', tool: 'exec_command', args: { command: 'write' } }],
-      2,
-      new AbortController().signal,
-      async () => {
-        called = true;
-      },
-    ),
-    { code: 'pipeline.tool_not_allowed' },
-  );
-  assert.equal(called, false);
 });
 test('incremental state persists only changed records and resumes without replay', (t) => {
   const dir = fixture(t),

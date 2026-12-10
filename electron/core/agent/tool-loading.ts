@@ -38,7 +38,6 @@ export const CORE_ACTIVE_TOOLS: ReadonlySet<string> = new Set([
   'apply_patch',
   'code_exec',
   'tool_search',
-  'tools_batch',
   'read_result',
   // User interaction, media, web, previews & attachments
   'request_user_input',
@@ -56,7 +55,6 @@ export const CORE_ACTIVE_TOOLS: ReadonlySet<string> = new Set([
   'attachment_read',
   'message_attach',
   // Filesystem inspection & editing
-  'list_directory',
   'find_files',
   'search_files',
   'file_read',
@@ -102,6 +100,8 @@ export const CORE_ACTIVE_TOOLS: ReadonlySet<string> = new Set([
   // The office capabilities of the Bot's WeCom connector (only in availableTools when it has one that allows them)
   'wecom_list',
   'wecom_call',
+  // Only in availableTools for unattended runs
+  'report_issue',
 ]);
 
 /** Video Studio tools auto-activated once video_project_create runs or when the Bot has existing video projects. */
@@ -127,9 +127,6 @@ const WORK_CONTEXT_TOOLS: ReadonlySet<string> = new Set(['goal_read', 'task_read
 
 /** Skill authoring tools auto-activated on turn 1 when a run receives a Teach-by-Showing demonstration packet. */
 const SKILL_AUTHORING_TOOLS: ReadonlySet<string> = new Set(['skill_save', 'skill_patch', 'skill_file_write']);
-
-/** Execution ledger tools auto-activated once a run has unresolved blocking failures. */
-export const EXECUTION_RECOVERY_TOOLS: ReadonlySet<string> = new Set(['execution_list', 'execution_resolve']);
 
 export interface SelectModelToolsOptions {
   contextTokens: number;

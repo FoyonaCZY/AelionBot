@@ -362,6 +362,28 @@ test('only a Bot whose WeCom connector allows it is offered the WeCom tools, and
   await until(() => offered.length === 3);
   assert.ok(!offered[2].tools.some((name) => name.startsWith('wecom_')));
   assert.doesNotMatch(offered[2].system, /wecom_list/);
+
+  // In a group, a turn another Bot started acts on that Bot's words: like the Vault, it gets no WeCom tools.
+  allowed = true;
+  store.data.groups.push({
+    id: 'g',
+    messages: [
+      { id: 'from-bot', sender: { kind: 'bot', id: 'other' } },
+      { id: 'from-user', sender: { kind: 'user' } },
+    ],
+  } as never);
+  store.data.groupDeliveries.push(
+    { id: 'd-bot', groupId: 'g', messageId: 'from-bot' } as never,
+    { id: 'd-user', groupId: 'g', messageId: 'from-user' } as never,
+  );
+  const groupOffer = (deliveryId: string) =>
+    (harness as unknown as { offersWecom(botId: string, run: { id: string }, options: unknown): boolean }).offersWecom(
+      bot.id,
+      { id: 'group-run' },
+      { groupOrigin: { groupId: 'g', deliveryId } },
+    );
+  assert.equal(groupOffer('d-bot'), false);
+  assert.equal(groupOffer('d-user'), true);
 });
 
 test('in a run, reads go straight through, changes wait for approval, and returned files become attachments', async (t) => {

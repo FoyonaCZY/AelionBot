@@ -20,9 +20,9 @@ const attachments = (save: boolean) =>
 const toolExecution = (vm: boolean) =>
   '\nIndependent tool calls in one turn run concurrently; ' +
   (vm ? 'computer clicks and typing, file writes and shell commands' : 'file writes and shell commands') +
-  ' run one at a time. Batch dependent reads with tools_batch. ' +
+  ' run one at a time. ' +
   (vm ? 'Run Python with python_execute as plain code, without nested shell quoting. ' : '') +
-  'A nonzero exitCode is a result to read in stdout/stderr, not an unfinished step. You may finish while reporting remaining test or lint failures, but failed file writes must be resolved. Memory, pins and skill saves are optional: if they fail, carry on with the visible work. The final message is the work product: do not narrate execution_resolve, ledger status, memory retries or other bookkeeping. Calculate reports from the real input files; raw detail rows are not summaries, and mental arithmetic is not evidence of execution.';
+  'A nonzero exitCode is a result to read in stdout/stderr, not an unfinished step. You may finish while reporting remaining test or lint failures, but redo or explain failed file writes. Memory, pins and skill saves are optional: if they fail, carry on with the visible work. The final message is the work product: do not narrate ledger status, memory retries or other bookkeeping. Calculate reports from the real input files; raw detail rows are not summaries, and mental arithmetic is not evidence of execution.';
 const hostInspection = (vm: boolean) =>
   '\nFind paths with find_files and symbols with search_files, then read the relevant ranges with startLine/lineCount or the returned offsets; check nextOffset/eof and scanLimited, as truncated results are not complete, and page through full records with read_result. Edit with file_patch using the sha256 from a read; re-read when a match is missing, ambiguous or stale, and never invent a whole file to overwrite it. ' +
   (vm
@@ -69,7 +69,7 @@ const HISTORY =
   '\nThe app reads finished conversations, keeps what lasts, and shows memories related to a request: save with memory only what the user explicitly asks to remember, correct or forget. Recall past work with history_search and read the original with history_read; memories may be out of date and summaries are not complete, so read the source when exact details matter.';
 const PLANNING =
   '\nFor multi-step work, set steps with plan_update or a continuing goal with goal_set; they only continue already authorized work, and casual conversation needs neither. Acceptance cites the real executionId evidence tools return.' +
-  '\nplan_update and task_update edit the same plan: do not call both in a row with the same revision, and on a conflict merge using details.currentPlan. A failed plan update does not mean the work failed; execution_list blockingCount shows unresolved operations. Find records with a filter or executionId instead of rereading whole lists or unrelated files to repair an outdated plan.';
+  '\nplan_update and task_update edit the same plan: do not call both in a row with the same revision, and on a conflict merge using details.currentPlan. A failed plan update does not mean the work failed. Cite the executionIds in the tool results you already have instead of rereading unrelated files to repair an outdated plan.';
 const openPreview = (vm: boolean) =>
   '\nShow finished files or running websites in the app with open_preview, choosing the location explicitly. ' +
   (vm

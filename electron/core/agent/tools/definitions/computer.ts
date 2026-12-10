@@ -1,25 +1,5 @@
 import type { ToolDefinition } from '../../../model/model';
 import { string, tool } from './shared';
-export const PYTHON_SESSION_TOOLS: ToolDefinition[] = [
-  tool(
-    'python_session',
-    '在自己的 Linux 工作目录维持 Python 内存会话，复用变量和已加载数据。start 返回 id；execute 提交代码，可获取最后表达式的结果；未结束时用 poll 读取相同 requestId，不重发代码；reset 停止并清空旧会话。与其他 Bot 分开，重启电脑后需 reset。',
-    {
-      action: { type: 'string', enum: ['start', 'execute', 'poll', 'reset'] },
-      id: string,
-      code: string,
-      requestId: string,
-      waitMs: { type: 'integer', minimum: 0, maximum: 30000 },
-      vaultEnv: {
-        type: 'object',
-        additionalProperties: { type: 'string', maxLength: 300 },
-        description:
-          '仅用于 action=execute：从保险库注入 Python 子进程环境变量（如 { API_KEY: "{{vault:openai.apiKey}}" }）',
-      },
-    },
-    ['action'],
-  ),
-];
 const pointer = {
   x: { type: 'number' },
   y: { type: 'number' },
@@ -83,16 +63,20 @@ export const COMPUTER_TOOLS: ToolDefinition[] = [
   ),
   tool(
     'python_execute',
-    '直接在当前 Bot 工作目录执行 Python3 代码。code 是纯 Python 源码，不要拼接 shell 命令或多层引号。适合 CSV、Excel（openpyxl）、JSON、PDF 文本（pypdf/pdftotext）、计算和文件验证；exitCode 非零表示这次运行的结果，查看 stderr 后继续。',
+    '在当前 Bot 的 Linux 工作目录运行 Python3 代码。code 是纯 Python 源码，不要拼接 shell 命令或多层引号。适合 CSV、Excel（openpyxl）、JSON、PDF 文本（pypdf/pdftotext）、计算和文件验证；exitCode 非零表示这次运行的结果，查看 stderr 后继续。session=true 时在保留变量和已加载数据的会话里运行，返回最后表达式的值，适合反复处理同一份数据；代码在 waitMs 内没结束时返回 requestId，之后只传 requestId 取回结果，不要重发代码。reset=true 清空会话后再运行 code。',
     {
       code: string,
+      session: { type: 'boolean' },
+      requestId: string,
+      waitMs: { type: 'integer', minimum: 0, maximum: 30000 },
+      reset: { type: 'boolean' },
       vaultEnv: {
         type: 'object',
         additionalProperties: { type: 'string', maxLength: 300 },
         description: '从保险库注入环境变量（os.environ），不会修改 code 源码；禁止传入 payment card',
       },
     },
-    ['code'],
+    [],
   ),
 ];
 // The description and the actions follow the system the app runs on: the menu bar is outside the window only on macOS.

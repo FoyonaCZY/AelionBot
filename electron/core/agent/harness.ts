@@ -28,7 +28,6 @@ import { WorkItems, PLANNING_TOOLS } from './work-items';
 import { effectiveWorkspace } from '../storage/workspaces';
 import { RunPolicy } from './runtime-policy';
 import { validateToolArguments } from '../tools/tool-schema';
-import { READ_TOOLS } from '../tools/tool-pipeline';
 import { isExclusiveTool, runConcurrentTools, writeLockPaths } from '../tools/tool-concurrency';
 import { toolFailure } from '../tools/file-text';
 import { toolResultEnvelope, toolResultLimit, readPageLimit } from '../tools/tool-output';
@@ -98,6 +97,7 @@ import {
   REACTION_REPLY_CONTEXT,
   RESUME_CONTEXT,
   clockContext,
+  runLimitsContext,
   groupSharedContext,
   mainTaskContext,
   memoryDelegationContext,
@@ -117,10 +117,10 @@ import {
   PLAN_NOT_SAVED,
   REACTION_NEEDS_REPLY,
   mentionCheckFailed,
-  missingDelegationReceipt,
+  deliveryFailed,
   prematureAnswer,
+  runLimitsNearing,
   runningTerminals,
-  unfinishedProcesses,
   unfinishedPython,
   unresolvedFailures,
 } from './prompts/continuations';
@@ -129,13 +129,13 @@ import { MCP_NATIVE_PREFIX } from '../extensions/mcp-native';
 import {
   COMPACT_CONTEXT_THRESHOLD,
   CORE_ACTIVE_TOOLS,
-  EXECUTION_RECOVERY_TOOLS,
   VIDEO_STUDIO_TOOLS,
   extractHistoryToolNames,
   selectModelTools,
   usesDeferredToolLoading,
 } from './tool-loading';
 import { contextBudget } from '../context/context-budget';
+import { claudeModel } from '../model/anthropic-thinking';
 import type { ToolDeps } from './tools/context';
 import { AppError } from '../../../shared/errors';
 
@@ -147,7 +147,6 @@ const HEADLESS_HIDDEN_TOOLS = new Set([
   'host_computer',
   'browser',
   'python_execute',
-  'python_session',
   'request_user_control',
   'skill_materialize',
   'attachment_save',
@@ -170,8 +169,6 @@ const groupNonProgressTools = new Set([
   'group_react',
   'group_pass',
   'chat_pin',
-  'execution_list',
-  'execution_resolve',
   'task_read',
   'task_update',
   'plan_update',
@@ -183,6 +180,9 @@ const groupNonProgressTools = new Set([
   'groups_list',
 ]);
 const isReactionTool = (name: string) => name === 'chat_pin' || name === 'group_react';
+/** Tools that hand the user the result: while one has failed and nothing redid it, the work is not delivered. */
+const DELIVERY_TOOLS = new Set(['design_publish', 'message_attach']);
+const failedDelivery = ([, failure]: [string, string]) => DELIVERY_TOOLS.has(JSON.parse(failure).tool);
 function groupProgressFingerprint(name: string, args: unknown, output: unknown) {
   const normalize = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(normalize);
@@ -325,12 +325,27 @@ export class Harness {
   setWecomOffice(office: WecomOffice) {
     this.wecom = office;
   }
+  private diagnostics?: ToolDeps['diagnostics'];
+  /** Where Bots in unattended runs report problems with the app itself (report_issue). */
+  setDiagnostics(diagnostics: NonNullable<ToolDeps['diagnostics']>) {
+    this.diagnostics = diagnostics;
+  }
   /**
    * Whether this run may use the WeCom office tools: the Bot has a WeCom connector that allows them, and the run is
    * not answering another Bot or someone other than the connector's owner, since they act on the owner's account.
    */
   private offersWecom(botId: string, run: RunRecord, options: HarnessRunOptions) {
     if (!this.wecom?.available(botId) || options.peerOrigin) return false;
+    // A group turn another Bot started acts on that Bot's words, not the owner's: like the Vault, it gets no WeCom.
+    if (options.groupOrigin) {
+      const delivery = this.store.data.groupDeliveries.find((item) => item.id === options.groupOrigin!.deliveryId),
+        message =
+          delivery &&
+          this.store.data.groups
+            .find((group) => group.id === delivery.groupId)
+            ?.messages.find((item) => item.id === delivery.messageId);
+      if (message?.sender.kind === 'bot') return false;
+    }
     const connector = this.store.humanRunMessage(run.id)?.connector;
     return !(connector && !connector.owner);
   }
@@ -967,6 +982,8 @@ export class Harness {
     const showReasoning = !options.groupOrigin && !options.peerOrigin;
     this.changed();
     const modelConfig = this.store.modelFor(botId);
+    // Claude 5 models check their own work; earlier and other models are reminded of failures they left behind.
+    const selfChecking = (claudeModel(modelConfig.model)?.version ?? 0) >= 500;
     // In a connector chat the person being answered may not be the one the profile describes: whoever spoke last is
     // described by what the platform reports about them. Only the connector's owner keeps the profile.
     const speaker = sessionId
@@ -1041,6 +1058,7 @@ export class Harness {
     const requestAnchor = requestContext(input);
     const turnContext: WireMessage = { role: 'system', content: requestAnchor };
     if (this.scheduler) turnContext.content += clockContext(new Date());
+    turnContext.content += runLimitsContext(new RunPolicy(this.store).settings());
     if (this.host && this.interactions)
       reference.content += `\n本机环境：${JSON.stringify(this.host.context(botId, run.workspaceDir))}`;
     if (mentions.length)
@@ -1127,8 +1145,10 @@ export class Harness {
     let knowledgePrompt: string | undefined;
     // Frozen per-run Vault catalog prompt; empty when no items are visible or non-owner connector.
     let vaultPrompt: string | undefined;
-    const pendingFailures = new Map<string, string>();
-    let verificationRetries = 0,
+    const pendingFailures = new Map<string, string>(),
+      failuresShown = new Set<string>();
+    let limitsWarned = false,
+      deliveryRetries = 0,
       lastFailure = '',
       sameFailureCount = 0;
     const scheduledRun = inputs.some((message) => Boolean(message?.scheduled));
@@ -1314,6 +1334,25 @@ export class Harness {
           });
         }
         new RunPolicy(this.store).check(botId, run.id, iteration);
+        if (!limitsWarned) {
+          // Once, when any limit the user set is 80% used: time to wrap up rather than be cut off mid-step.
+          const spent = new RunPolicy(this.store).spent(botId, run.id, iteration),
+            near = [
+              spent.minutes.limit > 0 &&
+                spent.minutes.used >= spent.minutes.limit * 0.8 &&
+                `${Math.round(spent.minutes.used)} 分钟（上限 ${spent.minutes.limit} 分钟）`,
+              spent.turns.limit > 0 &&
+                spent.turns.used >= spent.turns.limit * 0.8 &&
+                `${spent.turns.used} 轮（上限 ${spent.turns.limit} 轮）`,
+              spent.tokens.limit > 0 &&
+                spent.tokens.used >= spent.tokens.limit * 0.8 &&
+                `${spent.tokens.used} token（上限 ${spent.tokens.limit}）`,
+            ].filter(Boolean);
+          if (near.length) {
+            limitsWarned = true;
+            history.push({ role: 'system', content: runLimitsNearing(near.join('、')) });
+          }
+        }
         checkpoint();
         if (options.groupOrigin) {
           const incoming = this.groups?.receive?.(botId, run.id) || [];
@@ -1331,7 +1370,6 @@ export class Harness {
           : controller.signal;
         let finalContext: WireMessage[] = [];
         const memoryDelegation = this.cognition ? delegatedMemory(this.store, bot.id, run.id) : undefined;
-        if (pendingFailures.size > 0) for (const name of EXECUTION_RECOVERY_TOOLS) activatedTools.add(name);
         const toolLoading = { history, scheduledRun, teachingRun, hasInitialWork, activatedTools };
         mcpOffer ??= this.mcpOffer(
           botId,
@@ -1719,25 +1757,6 @@ export class Harness {
             nextAssistant();
             continue;
           }
-          const delegation =
-            run.peerOrigin?.kind === 'peer_task'
-              ? this.store.data.peerExchanges.find(
-                  (e) =>
-                    e.id === (run.peerOrigin!.sessionId || run.peerOrigin!.exchangeId) && e.toBotId === botId && e.task,
-                )
-              : undefined;
-          if (delegation && delegation.receipt?.runId !== run.id) {
-            visible.status = 'done';
-            visible.presentation = 'progress';
-            this.store.touch(visible);
-            if (!readableContent(visible.content)) visible.content = '';
-            history.push({
-              role: 'system',
-              content: missingDelegationReceipt(delegation.task),
-            });
-            nextAssistant();
-            continue;
-          }
           const pendingPython = this.pythonSessions.pending(botId, run.id);
           if (pendingPython.length) {
             visible.status = 'done';
@@ -1747,21 +1766,6 @@ export class Harness {
             history.push({
               role: 'system',
               content: unfinishedPython(pendingPython),
-            });
-            nextAssistant();
-            continue;
-          }
-          const pendingProcesses = this.processes
-            .list(botId, run.id)
-            .filter((p) => p.purpose === 'task' && !['completed', 'failed', 'stopped'].includes(p.status));
-          if (pendingProcesses.length) {
-            visible.status = 'done';
-            visible.presentation = 'progress';
-            this.store.touch(visible);
-            if (!readableContent(visible.content)) visible.content = '';
-            history.push({
-              role: 'system',
-              content: unfinishedProcesses(pendingProcesses),
             });
             nextAssistant();
             continue;
@@ -1779,25 +1783,6 @@ export class Harness {
             new RunPolicy(this.store).incomplete(botId, run.id)
           ) {
             if (continueUnfinishedWork(options.groupOrigin ? GROUP_PLAN_INCOMPLETE : PLAN_INCOMPLETE)) return;
-            continue;
-          }
-          if (pendingProcesses.length) {
-            visible.status = 'done';
-            visible.presentation = 'progress';
-            this.store.touch(visible);
-            if (!readableContent(visible.content)) visible.content = '';
-            history.push({
-              role: 'system',
-              content: unfinishedProcesses(pendingProcesses),
-            });
-            nextAssistant();
-            continue;
-          }
-          if (
-            !['planning', 'blocked'].includes(work.forRun(run)?.status || '') &&
-            new RunPolicy(this.store).incomplete(botId, run.id)
-          ) {
-            if (continueUnfinishedWork(PLAN_INCOMPLETE)) return;
             continue;
           }
           const currentWork = work.forRun(run);
@@ -1826,19 +1811,30 @@ export class Harness {
             this.changed();
             continue;
           }
-          if (pendingFailures.size && currentWork?.status !== 'blocked') {
+          // Failed operations nothing redid since. Claude 5 models check their own work unprompted, so they are not
+          // reminded; other models see each failure once and may then answer, fixing it or saying why it does not matter.
+          // A failed delivery is a plain fact about the finished work, so it holds the answer for every model until a
+          // delivery succeeds, three times at most.
+          const undelivered = [...pendingFailures].filter(failedDelivery),
+            unseenFailures = selfChecking
+              ? []
+              : [...pendingFailures].filter((entry) => !failuresShown.has(entry[0]) && !failedDelivery(entry));
+          if ((undelivered.length || unseenFailures.length) && currentWork?.status !== 'blocked') {
+            if (undelivered.length && deliveryRetries++ >= 2)
+              throw new Error('交付没有成功，不能确认完成。工作记录已保留，请检查后继续。');
+            for (const [id] of unseenFailures) failuresShown.add(id);
             visible.status = 'done';
             visible.presentation = 'progress';
             this.store.touch(visible);
             if (!readableContent(visible.content)) visible.content = '';
-            this.store.journal('run.verification', { runId: run.id, pendingExecutionIds: [...pendingFailures.keys()] });
+            this.store.journal('run.verification', {
+              runId: run.id,
+              pendingExecutionIds: [...undelivered, ...unseenFailures].map(([id]) => id),
+            });
             this.store.save();
             this.changed();
-            if (verificationRetries++ >= 2) throw new Error('执行仍有未解决错误，不能确认完成。请检查工具记录后继续。');
-            history.push({
-              role: 'system',
-              content: unresolvedFailures([...pendingFailures]),
-            });
+            if (undelivered.length) history.push({ role: 'system', content: deliveryFailed(undelivered) });
+            if (unseenFailures.length) history.push({ role: 'system', content: unresolvedFailures(unseenFailures) });
             nextAssistant();
             continue;
           }
@@ -2052,9 +2048,7 @@ export class Harness {
                     executed: false,
                     operationDenial: denial,
                     next: DENIAL_GUIDANCE,
-                    ...(['code_exec', 'tools_batch'].includes(job.call.function.name)
-                      ? { earlierOperationsMayHaveCompleted: true }
-                      : {}),
+                    ...(job.call.function.name === 'code_exec' ? { earlierOperationsMayHaveCompleted: true } : {}),
                   };
                   if (error.stopTask) controller.abort(error);
                   batch.abort(error);
@@ -2279,8 +2273,12 @@ export class Harness {
         const record = this.store.data.runs.find((item) => item.id === run.id)!;
         // A pass cannot drop unfinished work or files the run produced; those still need the final reply.
         const passBlocked = passed && (hasUnfinishedGroupWork() || Boolean(record.attachments?.length));
+        // Failures the model has not been shown hold a silent end too, the same way they hold a final reply.
+        const unseenFailures = [...pendingFailures].filter(
+          (entry) => failedDelivery(entry) || (!selfChecking && !failuresShown.has(entry[0])),
+        );
         // group_pass ends the group turn without a reply; the model's text in that step is never published.
-        if (((passed && !passBlocked) || (pinned && standaloneReaction)) && !pendingFailures.size) {
+        if (((passed && !passBlocked) || (pinned && standaloneReaction)) && !unseenFailures.length) {
           visible.content = '';
           record.status = 'completed';
           record.endedAt = new Date().toISOString();
@@ -2294,6 +2292,13 @@ export class Harness {
             role: 'system',
             content: PIN_NOT_COMPLETION,
           });
+        else if (unseenFailures.length && (passed || pinned)) {
+          for (const [id] of unseenFailures) failuresShown.add(id);
+          const undelivered = unseenFailures.filter(failedDelivery),
+            others = unseenFailures.filter((entry) => !failedDelivery(entry));
+          if (undelivered.length) history.push({ role: 'system', content: deliveryFailed(undelivered) });
+          if (others.length) history.push({ role: 'system', content: unresolvedFailures(others) });
+        }
         nextAssistant();
         this.changed();
       }
@@ -2416,7 +2421,6 @@ export class Harness {
                   'file_read',
                   'file_write',
                   'file_patch',
-                  'list_directory',
                   'find_files',
                   'search_files',
                   'exec_command',
@@ -2459,6 +2463,7 @@ export class Harness {
               this.store.humanRunMessage(run.id)?.connector && !this.store.humanRunMessage(run.id)!.connector!.owner
             ))) &&
         (!t.function.name.startsWith('wecom_') || this.offersWecom(botId, run, options)) &&
+        (t.function.name !== 'report_issue' || Boolean(loading.scheduledRun) || this.headless) &&
         (t.function.name !== 'vault_request' ||
           (Boolean(this.vault) &&
             Boolean(this.interactions) &&
@@ -2497,16 +2502,6 @@ export class Harness {
       availableTools.some((tool) => tool.function.name === 'mcp_call')
     )
       availableTools.push(...mcpTools);
-    if (work.forRun(run)?.status === 'planning') {
-      const index = availableTools.findIndex((tool) => tool.function.name === 'tools_batch');
-      if (index >= 0) {
-        const batch = structuredClone(availableTools[index]);
-        (batch.function.parameters as any).properties.steps.items.properties.tool.enum = [...READ_TOOLS].filter(
-          (name) => PLANNING_TOOLS.has(name),
-        );
-        availableTools[index] = batch;
-      }
-    }
     const modelTools = selectModelTools(availableTools, {
       contextTokens: this.store.modelFor(botId).contextTokens,
       privateSession: Boolean(privateSessionId),
@@ -2831,6 +2826,7 @@ export class Harness {
       vault: this.vault,
       vaultResolver: this.vaultResolver,
       wecom: this.wecom,
+      diagnostics: this.diagnostics,
       vaultContext: (botId, runId, options) => this.buildVaultBaseContext(botId, runId, options),
       changed: () => this.changed(),
       callableTools: (runId) => this.callableTools.get(runId),

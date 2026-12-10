@@ -1357,6 +1357,7 @@ async function initialize() {
   connectors.start();
   // The office capabilities of the WeCom account behind a Bot's WeCom connector, through the same smart bot.
   generalHarness.setWecomOffice(new WecomOffice({ credentials: (botId) => connectors?.wecomOffice(botId) }));
+  if (diagnostics) generalHarness.setDiagnostics(diagnostics);
   tray = new BackgroundTray({
     icon: join(app.getAppPath(), 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     window: () => window,

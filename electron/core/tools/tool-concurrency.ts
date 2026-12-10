@@ -13,7 +13,7 @@ const EXCLUSIVE_TOOLS = new Set([
   'host_file_patch',
   'apply_patch',
   'computer_execute',
-  'python_session',
+  'python_execute',
   'terminal_start',
   'terminal_input',
   'terminal_stop',

@@ -402,7 +402,7 @@ test('stopping planning or restarting the app never approves a pending plan', (t
   assert.equal(item.activeRunId, undefined);
 });
 
-test('evidence survives goal continuation, unknown operations must be checked, other tasks cannot provide evidence', (t) => {
+test('evidence survives goal continuation and other tasks cannot provide it', (t) => {
   const { store, bot, work } = fixture(t),
     first = record(bot.id, 'first');
   store.data.runs.push(first);
@@ -420,17 +420,6 @@ test('evidence survives goal continuation, unknown operations must be checked, o
   const checked = ledger.begin(bot.id, next.id, call('file_read', { path: 'a' }), { path: 'a' });
   ledger.finish(checked, 'succeeded', { content: 'ok' }, 'checked');
   work.updatePlan(next, plan(1, 'done', [checked.id]));
-  assert.throws(
-    () =>
-      work.invoke(next, 'goal_update', { status: 'completed', summary: '已核对原文件结果', evidenceIds: [checked.id] }),
-    { code: 'execution.unresolved' },
-  );
-  ledger.resolve(bot.id, next.id, {
-    executionId: original.id,
-    kind: 'resolved',
-    reason: '重新读取原文件确认写入结果正确',
-    evidenceIds: [checked.id],
-  });
   const other = record(bot.id, 'unrelated');
   store.data.runs.push(other);
   const foreign = ledger.begin(bot.id, other.id, call('file_read', { path: 'b' }), { path: 'b' });

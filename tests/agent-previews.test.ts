@@ -58,8 +58,6 @@ test('preview tool accepts file or attachment targets, validates schema, and nev
   assert.throws(() => validateToolArguments(tool, { ...args, location: 'other' }));
   assert.throws(() => validateToolArguments(tool, { ...args, placement: 'popup' }));
   validateToolArguments(tool, { path: 'a.md', location: 'vm' });
-  const batch = TOOLS.find((tool) => tool.function.name === 'tools_batch')!;
-  assert.ok(!JSON.stringify(batch).includes('open_preview'));
 });
 test('preview_mark opens the preview with the Bot pins, and rejects pins without a place or a note', async (t) => {
   const tool = TOOLS.find((tool) => tool.function.name === 'preview_mark')!;

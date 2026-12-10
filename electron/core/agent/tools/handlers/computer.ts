@@ -38,25 +38,6 @@ async function resolvePythonVaultEnv(
 }
 
 export const COMPUTER_HANDLERS: Record<string, ToolHandler> = {
-  python_session: async (ctx) => {
-    const { bot, args, signal, runId, deps } = ctx;
-    if (args.action === 'start') return deps.pythonSessions.start(bot.id, runId, signal);
-    const id = requiredText(args, 'id', 100);
-    if (args.action === 'execute') {
-      const vaultEnv = await resolvePythonVaultEnv(ctx, '工作电脑 Python 会话环境变量');
-      return deps.pythonSessions.execute(bot.id, runId, args, signal, vaultEnv);
-    }
-    if (args.action === 'poll')
-      return deps.pythonSessions.poll(
-        bot.id,
-        id,
-        requiredText(args, 'requestId', 100),
-        signal,
-        args.waitMs === undefined ? 10000 : Number(args.waitMs),
-      );
-    if (args.action === 'reset') return deps.pythonSessions.reset(bot.id, id, runId, signal);
-    throw Error('无效 Python 会话操作');
-  },
   request_user_control: async ({ bot, args, signal, runId, deps }) => {
     if (!deps.computer || !deps.interactions) throw new Error('人工接管尚不可用');
     const reason = requiredText(args, 'reason', 1000);
@@ -99,7 +80,25 @@ export const COMPUTER_HANDLERS: Record<string, ToolHandler> = {
     );
   },
   python_execute: async (ctx) => {
-    const { bot, args, signal, deps } = ctx;
+    const { bot, args, signal, runId, deps } = ctx;
+    const waitMs = args.waitMs === undefined ? 10000 : Number(args.waitMs);
+    // A session keeps its variables between calls; code still running there is collected later by its requestId.
+    if (typeof args.requestId === 'string' && args.requestId) {
+      const session = deps.pythonSessions.current(bot.id);
+      if (!session) throw Error('没有打开的 Python 会话，这个 requestId 已经无法取回');
+      return deps.pythonSessions.poll(bot.id, session.id, requiredText(args, 'requestId', 100), signal, waitMs);
+    }
+    if (args.session === true || args.reset === true) {
+      const open = deps.pythonSessions.current(bot.id),
+        session =
+          args.reset === true && open
+            ? await deps.pythonSessions.reset(bot.id, open.id, runId, signal)
+            : await deps.pythonSessions.start(bot.id, runId, signal);
+      if (typeof args.code !== 'string' || !args.code.trim())
+        return { session: session.id, reset: args.reset === true };
+      const vaultEnv = await resolvePythonVaultEnv(ctx, '工作电脑 Python 会话环境变量');
+      return deps.pythonSessions.execute(bot.id, runId, { id: session.id, code: args.code, waitMs }, signal, vaultEnv);
+    }
     const code = requiredText(args, 'code', 24000);
     const vaultEnv = await resolvePythonVaultEnv(ctx, '工作电脑 Python 执行环境变量');
     return vmPython(

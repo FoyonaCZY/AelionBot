@@ -86,10 +86,9 @@ export function recordDelegationReceipt(store: Store, botId: string, runId: stri
               e.id === id && e.status === 'succeeded' && !/^(task_|goal_|plan_|execution_|delegation_)/.test(e.tool),
           ),
       ) ||
-      evidence.some((e) => ['failed', 'unknown'].includes(e.status) && !e.resolution) ||
       run.plan?.steps.some((s) => ['pending', 'working'].includes(s.status)))
   )
-    throw new AppError('delegation.evidence_missing', '完成回执需要真实执行证据，并先处理未完成步骤及失败');
+    throw new AppError('delegation.evidence_missing', '完成回执需要真实执行证据，并先完成计划中的步骤');
   exchange.receipt = {
     status: status as DelegationReceipt['status'],
     summary,

@@ -88,9 +88,8 @@ test('a failed group task resumes for its original member and posts one final gr
     if (!messages.some((message) => message.role === 'tool'))
       return call('exec_command', { command: 'write once', location: 'vm' });
     if (!resumed) throw f.error(run.botId);
-    if (!messages.some((message) => message.tool_calls?.some((call) => call.function.name === 'execution_list')))
-      return call('execution_list');
-    assert.ok(JSON.stringify(messages).includes('succeeded'));
+    // The resumed run sees the work already done instead of repeating it.
+    assert.ok(messages.some((message) => message.tool_calls?.some((call) => call.function.name === 'exec_command')));
     return answer('群任务已恢复完成。');
   });
   const group = f.groups.create({ name: '恢复群', botIds: [f.a.id, f.b.id] });
@@ -125,8 +124,6 @@ test('a failed delegated private task resumes its exchange and returns a real su
     if (!messages.some((message) => message.tool_calls?.some((call) => call.function.name === 'exec_command')))
       return call('exec_command', { command: 'write once', location: 'vm' });
     if (!resumed) throw f.error(run.botId);
-    if (!messages.some((message) => message.tool_calls?.some((call) => call.function.name === 'execution_list')))
-      return call('execution_list');
     return answer('私聊任务已恢复完成。');
   });
   await f.harness.run(f.a.id, '请协作伙伴完成任务');

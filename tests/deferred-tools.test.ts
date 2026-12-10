@@ -160,8 +160,6 @@ test('large-context initial modelTools excludes deferred tools while keeping cor
   for (const deferred of [
     'checkpoint_list',
     'checkpoint_restore',
-    'execution_list',
-    'execution_resolve',
     'goal_read',
     'task_read',
     'task_update',
@@ -169,7 +167,6 @@ test('large-context initial modelTools excludes deferred tools while keeping cor
     'automations_list',
     'skill_save',
     'attachment_save',
-    'python_session',
   ])
     assert.ok(!turn1Tools.includes(deferred), `Expected deferred tool ${deferred} to be omitted on turn 1`);
 

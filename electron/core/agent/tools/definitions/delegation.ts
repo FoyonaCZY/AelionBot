@@ -20,7 +20,7 @@ export const DELEGATION_TOOLS: ToolDefinition[] = [
   ),
   tool(
     'delegation_receipt',
-    '接收方在自己的主任务里提交委托回执。completed 需要当前实际成功执行的 executionId，blocked 说明具体阻碍；按验收条件说明结果，文件仍用 message_attach 附上。',
+    '接收方可选：在自己的主任务里提交结构化委托回执，最终答复本身也会回给委托方。completed 引用当前实际成功执行的 executionId，blocked 说明具体阻碍；按验收条件说明结果，文件仍用 message_attach 附上。',
     {
       status: { type: 'string', enum: ['completed', 'blocked'] },
       summary: string,

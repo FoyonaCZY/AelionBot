@@ -10,7 +10,7 @@ Selecting a file inserts its quoted absolute path, as a live reference. It does 
 
 `video_frames` accepts either a host `path` (absolute or relative to the run workspace) or a received `attachmentId`, plus a `reason`. Optional `count` is 1–24 (default 12). Use `startSeconds`/`endSeconds` for a range, or `timestamps` for explicit positions; these forms are mutually exclusive. Optional `frameWidth` is 160–1280 pixels; single-frame requests default to 960 pixels for detailed reading, other requests to 320. Total sheet pixels and dimensions are bounded; reduce the count for high-resolution frames.
 
-The tool returns video dimensions, duration, sampled timestamps and a PNG contact sheet through the existing image-observation channel. The PNG is actually included in the next model request, not just returned as a filename. Direct calls and `code_exec` support this image flow. It is intentionally not in the generic `tools_batch` read enum, which does not flatten image observations.
+The tool returns video dimensions, duration, sampled timestamps and a PNG contact sheet through the existing image-observation channel. The PNG is actually included in the next model request, not just returned as a filename. Direct calls and `code_exec` support this image flow.
 
 Example arguments:
 

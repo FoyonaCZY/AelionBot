@@ -21,7 +21,6 @@ const LOCAL_EVIDENCE = new Set([
   'find_files',
   'search_files',
   'code_exec',
-  'tools_batch',
 ]);
 export const localEvidence = (message: ChatMessage) =>
   message.role === 'tool' && message.status === 'done' && LOCAL_EVIDENCE.has(message.tool || '');

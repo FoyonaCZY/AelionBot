@@ -173,8 +173,10 @@ const fileTool =
   };
 
 const searchTool =
-  (kind: 'list' | 'find' | 'search'): ToolHandler =>
+  (tool: 'find' | 'search'): ToolHandler =>
   (ctx) => {
+    // find_files without a pattern lists the directory itself.
+    const kind = tool === 'find' && !(typeof ctx.args.pattern === 'string' && ctx.args.pattern.trim()) ? 'list' : tool;
     if (toolLocation(ctx.args) === 'vm') return browseVm(ctx, kind);
     const host = hostReady(ctx),
       workspace = ctx.run?.workspaceDir;
@@ -213,7 +215,6 @@ export const FILE_HANDLERS: Record<string, ToolHandler> = {
   file_read: fileTool('file_read'),
   file_write: fileTool('file_write'),
   file_patch: fileTool('file_patch'),
-  list_directory: searchTool('list'),
   find_files: searchTool('find'),
   search_files: searchTool('search'),
 };

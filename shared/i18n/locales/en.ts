@@ -1181,6 +1181,8 @@ export const en: Record<string, string> = {
   正在核对问题处理结果: 'Checking issue resolution',
   批量读取资料: 'Read material in batch',
   正在批量读取资料: 'Reading material in batch',
+  报告应用问题: 'Report an app problem',
+  正在报告应用问题: 'Reporting an app problem',
   启动后台任务: 'Start background task',
   正在启动后台任务: 'Starting background task',
   查看后台任务: 'View background task',

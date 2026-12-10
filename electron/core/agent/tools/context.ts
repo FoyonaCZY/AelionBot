@@ -77,6 +77,8 @@ export interface ToolDeps {
   knowledge?: KnowledgeAccess;
   /** The office capabilities of the WeCom account behind a Bot's WeCom connector; absent where not wired. */
   wecom?: WecomOffice;
+  /** The app's diagnostic log, where Bots in unattended runs report problems with the app itself. */
+  diagnostics?: { record(source: string, error: unknown): void };
   /** User secret Vault and blind-injection resolver; absent in isolated unit setups. */
   vault?: VaultService;
   vaultResolver?: VaultResolver;

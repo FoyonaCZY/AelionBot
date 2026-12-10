@@ -317,7 +317,7 @@ export class HostComputer {
     try {
       if (this.canonical(path) !== path) throw new Error('文件位置发生变化，请重新确认');
       const stat = statSync(path);
-      if (!stat.isFile()) throw new FileToolError('IS_DIRECTORY', '这是目录，请使用 host_list_directory');
+      if (!stat.isFile()) throw new FileToolError('IS_DIRECTORY', '这是目录，请用 find_files 列出它的内容');
       if (stat.size > TEXT_FILE_LIMIT)
         throw new FileToolError('FILE_TOO_LARGE', '文本文件超过 2 MB，请使用命令按需处理');
       const decoded = decodeText(readFileSync(path)),

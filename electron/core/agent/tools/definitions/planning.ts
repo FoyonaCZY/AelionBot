@@ -54,28 +54,6 @@ export const TASK_TOOLS: ToolDefinition[] = [
     },
     ['revision', 'goal', 'steps'],
   ),
-  tool(
-    'execution_list',
-    '精简分页查询当前任务执行记录，默认最新记录优先。返回 items、blockingCount、eof、nextBefore；证据使用 items[].executionId，读取原结果使用 resultId；翻页把 nextBefore 原样传给 before，不要用字符 offset。filter=blocking 只看真正阻碍完成的记录，evidence 只看可用验收证据；executionId 精确查询单条完整记录。不要读取无关文件来修复过期计划。',
-    {
-      filter: { type: 'string', enum: ['recent', 'blocking', 'evidence', 'all'] },
-      limit: { type: 'integer', minimum: 1, maximum: 50 },
-      before: string,
-      executionId: string,
-    },
-    [],
-  ),
-  tool(
-    'execution_resolve',
-    '用当前任务中后续成功执行的证据处理一条失败记录。resolved 表示问题已修复；unnecessary 表示已验证该步骤不再需要。不能用无关结果代替验收。',
-    {
-      executionId: string,
-      kind: { type: 'string', enum: ['resolved', 'unnecessary'] },
-      reason: string,
-      evidenceIds: { type: 'array', items: string, minItems: 1, maxItems: 8 },
-    },
-    ['executionId', 'kind', 'reason', 'evidenceIds'],
-  ),
 ];
 const planTool = TASK_TOOLS.find((t) => t.function.name === 'task_update')!;
 export const PLAN_UPDATE_TOOL: ToolDefinition = {

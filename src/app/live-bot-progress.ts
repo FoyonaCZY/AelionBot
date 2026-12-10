@@ -10,7 +10,7 @@ export interface LiveBotProgress extends LiveBotStep {
   retry?: boolean;
   needsInput?: boolean;
 }
-const batch = (name: string) => name === 'code_exec' || name === 'tools_batch';
+const batch = (name: string) => name === 'code_exec';
 export function liveBotProgress(
   messages: ChatMessage[],
   run?: RunRecord,

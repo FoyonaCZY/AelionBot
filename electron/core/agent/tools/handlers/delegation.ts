@@ -22,7 +22,7 @@ export const DELEGATION_HANDLERS: Record<string, ToolHandler> = {
       {
         botId: args.botId,
         task,
-        message: `协作任务：${task.goal}\n验收条件：${task.acceptance.join('；')}\n预期成果：${task.expectedOutput}\n请自行决定是否接下；需要执行时先 start_main_task，完成或受阻后提交 delegation_receipt，再回复。`,
+        message: `协作任务：${task.goal}\n验收条件：${task.acceptance.join('；')}\n预期成果：${task.expectedOutput}\n请自行决定是否接下；需要执行时先 start_main_task。你的最终答复会回给委托方，也可以用 delegation_receipt 附上结构化回执。`,
       },
       signal,
       options,

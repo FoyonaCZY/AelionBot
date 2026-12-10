@@ -122,8 +122,8 @@ test('waiting for another model turn does not imply the task is wrapping up', ()
   assert.deepEqual(liveBotStep([], run('running')), { phase: 'thinking', label: '正在思考' });
 });
 
-test('batch status follows the active child operation and clears when it finishes', () => {
-  const batch = message('batch', 'tool', '', { tool: 'tools_batch', status: 'running' }),
+test('code_exec status follows the active child operation and clears when it finishes', () => {
+  const batch = message('batch', 'tool', '', { tool: 'code_exec', status: 'running' }),
     record = run('running');
   record.executions = [
     {

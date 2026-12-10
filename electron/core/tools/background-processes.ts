@@ -168,7 +168,7 @@ export class BackgroundProcesses {
       }
       record.status = 'running';
       this.store.save();
-      return { ...record, started: true, note: '启动成功不代表任务完成；请用 process_wait 核对退出状态与日志。' };
+      return { ...record, started: true, note: '启动成功不代表任务完成，结束前核对退出状态与日志。' };
     } catch (error) {
       record.status = 'unknown';
       this.store.save();

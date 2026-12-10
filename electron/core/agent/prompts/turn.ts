@@ -6,6 +6,17 @@ export const requestContext = (input: string) =>
   JSON.stringify(input.length > 4000 ? input.slice(0, 4000) + '…（完整内容见最新用户消息）' : input);
 export const PEER_MESSAGE_CONTEXT = '当前正在处理一条协作消息。';
 export const GROUP_EVENT_CONTEXT = '当前正在处理一条群消息事件。';
+/** The limits a run stops at, when the user set any, so the model plans its work to fit them. */
+export const runLimitsContext = (limits: { maxMinutes: number; maxTurns: number; maxTokens: number }) => {
+  const parts = [
+    limits.maxMinutes > 0 && `${limits.maxMinutes} 分钟`,
+    limits.maxTurns > 0 && `${limits.maxTurns} 轮模型调用`,
+    limits.maxTokens > 0 && `${limits.maxTokens} token`,
+  ].filter(Boolean);
+  return parts.length
+    ? `\n本次运行的上限：${parts.join('、')}；到达任一上限会立即停止，已做的工作和记录会保留。按这个上限安排，先完成并交付最重要的部分。`
+    : '';
+};
 export const clockContext = (now: Date) =>
   `\n当前时间：${now.toISOString()}，系统时区：${Intl.DateTimeFormat().resolvedOptions().timeZone}。`;
 export const mentionedBotsContext = (bots: Array<{ id: string; name: string }>) =>

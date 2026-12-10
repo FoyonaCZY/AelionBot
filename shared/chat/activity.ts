@@ -41,6 +41,7 @@ const operations: Record<string, { label: string; active: string; icon: string }
   execution_list: { label: '核对执行记录', active: '正在核对执行记录', icon: 'check' },
   execution_resolve: { label: '核对问题处理结果', active: '正在核对问题处理结果', icon: 'check' },
   tools_batch: { label: '批量读取资料', active: '正在批量读取资料', icon: 'file' },
+  report_issue: { label: '报告应用问题', active: '正在报告应用问题', icon: 'alert' },
   process_start: { label: '启动后台任务', active: '正在启动后台任务', icon: 'terminal' },
   process_list: { label: '查看后台任务', active: '正在查看后台任务', icon: 'clock' },
   process_status: { label: '检查后台任务', active: '正在检查后台任务', icon: 'clock' },

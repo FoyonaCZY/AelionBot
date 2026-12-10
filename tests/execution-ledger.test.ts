@@ -19,26 +19,38 @@ function fixture(t: test.TestContext) {
   const dir = tempDir(t, 'aelion-ledger-');
   return new Store(dir);
 }
-test('another target succeeding cannot erase a failure or complete the run', async (t) => {
-  const store = fixture(t);
-  let turns = 0,
-    writes = 0;
-  const model = {
-    complete: async () => ({
-      content: '完成',
-      finishReason: 'stop',
-      calls: turns++ === 0 ? [call('a', 'a.txt'), call('b', 'b.txt')] : [],
-    }),
-  } as unknown as ModelClient;
-  const vm = {
-    execute: async () => ({ exitCode: writes++ === 0 ? 1 : 0, stdout: '', stderr: '' }),
-  } as unknown as VmController;
-  await new Harness(store, vm, model, () => {}).run(store.data.bots[0].id, '写入两个文件');
-  assert.equal(store.data.runs[0].status, 'failed');
-  assert.match(store.data.runs[0].error!, /不能确认完成/);
-  assert.equal(store.data.runs[0].executions?.filter((e) => e.status === 'failed' && !e.resolution).length, 1);
-  assert.ok(!store.data.messages.some((message) => message.content === '发现校验问题，正在检查并修正。'));
-});
+for (const [model, reminded] of [
+  ['fixture', true],
+  ['claude-opus-5-5', false],
+] as const)
+  test(`a failure another target did not fix is ${reminded ? 'shown once' : 'left to'} ${model}, and the answer then stands`, async (t) => {
+    const store = fixture(t);
+    store.data.model.model = model;
+    let turns = 0,
+      writes = 0,
+      reminder = false;
+    const client = {
+      complete: async (messages: Array<{ role: string; content?: string }>) => {
+        turns++;
+        reminder ||= messages.some((m) => m.role === 'system' && Boolean(m.content?.includes('失败后还没有成功重做')));
+        return {
+          content: '完成',
+          finishReason: 'stop',
+          calls: turns === 1 ? [call('a', 'a.txt'), call('b', 'b.txt')] : [],
+        };
+      },
+    } as unknown as ModelClient;
+    const vm = {
+      execute: async () => ({ exitCode: writes++ === 0 ? 1 : 0, stdout: '', stderr: '' }),
+    } as unknown as VmController;
+    await new Harness(store, vm, client, () => {}).run(store.data.bots[0].id, '写入两个文件');
+    const run = store.data.runs[0];
+    assert.equal(run.status, 'completed');
+    assert.equal(turns, reminded ? 3 : 2);
+    assert.equal(reminder, reminded);
+    // The failure stays on record: nothing redid that write.
+    assert.equal(run.executions?.filter((e) => e.status === 'failed' && !e.resolution).length, 1);
+  });
 
 test('a user-visible briefing stays on screen while leftover failures are resolved', async (t) => {
   const store = fixture(t);
@@ -194,7 +206,7 @@ test('read and bookkeeping failures do not mask unresolved command or write outc
     modelCalls: 0,
     toolCalls: 0,
   });
-  for (const name of ['file_read', 'find_files', 'execution_resolve', 'exec_command', 'file_write']) {
+  for (const name of ['file_read', 'find_files', 'goal_update', 'exec_command', 'file_write']) {
     const entry = ledger.begin(bot.id, 'r', { id: name, type: 'function', function: { name, arguments: '{}' } }, {});
     ledger.finish(entry, 'failed', { error: 'failure' }, name);
   }
@@ -232,7 +244,7 @@ test('a successful retry of the same file resolves its failure', async (t) => {
   assert.ok(store.data.runs[0].executions?.[0].resolution);
   assert.equal(store.runMessages(store.data.runs[0].id).find((m) => m.role === 'tool')?.executionResolved, true);
 });
-test('evidence is scoped to current bot/run and in-flight executions recover as unknown', (t) => {
+test('in-flight executions recover as unknown and targets keep commands and paths apart', (t) => {
   const store = fixture(t),
     bot = store.data.bots[0],
     ledger = new ExecutionLedger(store);
@@ -246,17 +258,7 @@ test('evidence is scoped to current bot/run and in-flight executions recover as 
   });
   const failed = ledger.begin(bot.id, 'r', call('a', 'a'), { path: 'a' });
   ledger.finish(failed, 'failed', { error: 'missing' }, 'out-a');
-  const running = ledger.begin(bot.id, 'r', call('b', 'b'), { path: 'b' });
-  assert.throws(
-    () =>
-      ledger.resolve(bot.id, 'r', {
-        executionId: failed.id,
-        kind: 'resolved',
-        reason: '已检查替代文件的实际结果',
-        evidenceIds: [running.id],
-      }),
-    { code: 'execution.resolution_evidence_invalid' },
-  );
+  ledger.begin(bot.id, 'r', call('b', 'b'), { path: 'b' });
   const restored = new Store(store.dir);
   assert.equal(restored.data.runs[0].executions?.[1].status, 'unknown');
   assert.notEqual(

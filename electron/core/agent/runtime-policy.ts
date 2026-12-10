@@ -52,21 +52,30 @@ export class RunPolicy {
       );
     if (cfg.maxMinutes > 0 && Date.now() - Date.parse(run.startedAt) >= cfg.maxMinutes * 60000)
       throw new AppError('budget.time_exhausted', '达到本次执行时间预算，任务与执行记录已保留');
-    if (cfg.maxTokens > 0) {
-      const used =
-        this.store.data.modelUsage
-          ?.filter((x) => x.runId === runId)
-          .reduce(
-            (n, x) =>
-              n +
-              (reportedTotal(x.usage) ??
-                x.estimatedTokens ??
-                (x.usage?.inputTokens ?? 0) + (x.usage?.outputTokens ?? 0)),
-            0,
-          ) || 0;
-      if (used >= cfg.maxTokens)
-        throw new AppError('budget.tokens_exhausted', '达到本次模型用量预算，任务与执行记录已保留');
-    }
+    if (cfg.maxTokens > 0 && this.tokensUsed(runId) >= cfg.maxTokens)
+      throw new AppError('budget.tokens_exhausted', '达到本次模型用量预算，任务与执行记录已保留');
+  }
+  /** How much of each limit the run has used; a limit of 0 is off. Shown to the model so it can plan to fit them. */
+  spent(botId: string, runId: string, iteration: number) {
+    const run = this.run(botId, runId),
+      cfg = this.settings();
+    return {
+      minutes: { used: (Date.now() - Date.parse(run.startedAt)) / 60000, limit: cfg.maxMinutes },
+      turns: { used: iteration, limit: cfg.maxTurns },
+      tokens: { used: cfg.maxTokens > 0 ? this.tokensUsed(runId) : 0, limit: cfg.maxTokens },
+    };
+  }
+  private tokensUsed(runId: string) {
+    return (
+      this.store.data.modelUsage
+        ?.filter((x) => x.runId === runId)
+        .reduce(
+          (n, x) =>
+            n +
+            (reportedTotal(x.usage) ?? x.estimatedTokens ?? (x.usage?.inputTokens ?? 0) + (x.usage?.outputTokens ?? 0)),
+          0,
+        ) || 0
+    );
   }
   private run(botId: string, id: string) {
     const run = this.store.data.runs.find((r) => r.id === id && r.botId === botId);

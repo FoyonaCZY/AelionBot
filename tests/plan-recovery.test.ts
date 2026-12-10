@@ -111,7 +111,7 @@ test('plan and goal control failures cannot deadlock a completed verified task',
   assert.ok(run.executions?.every((entry) => !['execution_resolve', 'execution_list'].includes(entry.tool)));
 });
 
-test('goal completion still blocks unresolved writes and unknown operations', (t) => {
+test('goal completion needs real evidence, while failures the Bot was shown do not hold it', (t) => {
   const store = fixture(t),
     botId = store.data.bots[0].id,
     run: RunRecord = {
@@ -128,19 +128,19 @@ test('goal completion still blocks unresolved writes and unknown operations', (t
   work.invoke(run, 'goal_set', { objective: '实际完成文件任务' });
   const evidence = ledger.begin(botId, run.id, call('file_read', { path: 'README' }), { path: 'README' });
   ledger.finish(evidence, 'succeeded', {}, 'result');
+  assert.throws(() => work.updatePlan(run, plan(0, 'done', [evidence.id, 'not-real'])), {
+    code: 'plan.step_evidence_missing',
+  });
   work.updatePlan(run, plan(0, 'done', [evidence.id]));
   const failed = ledger.begin(botId, run.id, call('file_write', { path: 'output' }), { path: 'output' });
   ledger.finish(failed, 'failed', { error: 'write failed' }, 'failed');
-  const complete = { status: 'completed', summary: '已核对实际结果', evidenceIds: [evidence.id] };
-  assert.throws(() => work.invoke(run, 'goal_update', complete), { code: 'execution.unresolved' });
-  const retry = ledger.begin(botId, run.id, call('file_write', { path: 'output' }, 'retry'), { path: 'output' });
-  ledger.finish(retry, 'succeeded', {}, 'retry-result');
-  const unknown = ledger.begin(botId, run.id, call('exec_command', { command: 'do work' }), { command: 'do work' });
-  ledger.finish(unknown, 'unknown', { error: 'connection lost' }, 'unknown');
-  assert.throws(() => work.invoke(run, 'goal_update', complete), { code: 'execution.unresolved' });
-  assert.throws(() => work.updatePlan(run, plan(1, 'done', [retry.id, 'not-real'])), {
-    code: 'plan.step_evidence_missing',
-  });
+  assert.throws(
+    () => work.invoke(run, 'goal_update', { status: 'completed', summary: '已核对', evidenceIds: ['not-real'] }),
+    { code: 'task.goal_evidence_missing' },
+  );
+  work.invoke(run, 'goal_update', { status: 'completed', summary: '已核对实际结果', evidenceIds: [evidence.id] });
+  assert.equal(store.data.workItems?.[0].status, 'completed');
+  assert.equal(ledger.blocking(botId, run.id).length, 1);
 });
 
 test('new plan state supersedes legacy failed submissions without clearing unrelated failures', (t) => {
@@ -164,67 +164,10 @@ test('new plan state supersedes legacy failed submissions without clearing unrel
   ledger.finish(updated, 'succeeded', {}, 'new-plan');
   assert.equal(stale.resolution?.kind, 'unnecessary');
   assert.equal(write.resolution, undefined);
-  assert.equal(ledger.resolve(botId, run.id, { executionId: stale.id }).alreadyResolved, true);
   const control = ledger.begin(botId, run.id, call('goal_update', {}), {});
   ledger.finish(control, 'failed', { error: 'not ready' }, 'control');
-  assert.equal(ledger.resolve(botId, run.id, { executionId: control.id }).required, false);
   assert.deepEqual(
     ledger.blocking(botId, run.id).map((entry) => entry.id),
     [write.id],
   );
-});
-
-test('execution queries are bounded and cursors stay stable as diagnostic calls accumulate', (t) => {
-  const store = fixture(t),
-    botId = store.data.bots[0].id,
-    run: RunRecord = {
-      id: 'run',
-      botId,
-      status: 'running',
-      startedAt: new Date().toISOString(),
-      modelCalls: 0,
-      toolCalls: 0,
-      executions: [],
-    };
-  store.data.runs.push(run);
-  const ledger = new ExecutionLedger(store);
-  for (let i = 0; i < 170; i++)
-    run.executions!.push({
-      id: 'entry-' + i,
-      callId: 'call-' + i,
-      botId,
-      runId: run.id,
-      tool: i % 3 ? 'file_read' : 'file_write',
-      target: 'target/'.repeat(60),
-      targetKey: String(i),
-      status: i % 3 ? 'succeeded' : 'failed',
-      startedAt: new Date(1700000000000 + i).toISOString(),
-      resultId: 'result-' + i,
-      error: i % 3 ? undefined : 'failure'.repeat(200),
-    });
-  const seen = new Set<string>();
-  let before: string | undefined;
-  do {
-    const page = ledger.query(botId, run.id, { before, limit: 50 });
-    assert.ok('items' in page);
-    assert.ok(JSON.stringify(page).length < 6500);
-    for (const item of page.items!) {
-      assert.equal(seen.has(item.id as string), false);
-      seen.add(item.id as string);
-      assert.equal(item.executionId, item.id);
-    }
-    before = page.nextBefore as string | undefined;
-    const diagnostic = ledger.begin(botId, run.id, call('execution_list', {}, 'list-' + seen.size), {});
-    ledger.finish(diagnostic, 'succeeded', {}, 'diagnostic-result');
-  } while (before);
-  assert.equal(seen.size, 170);
-  const blocked = ledger.query(botId, run.id, { filter: 'blocking' }),
-    evidence = ledger.query(botId, run.id, { filter: 'evidence' });
-  assert.ok('items' in blocked && 'items' in evidence);
-  assert.ok(blocked.items.every((item) => item.blocksCompletion));
-  assert.ok(evidence.items.every((item) => item.evidenceEligible));
-  assert.throws(() => ledger.query(botId, run.id, { executionId: 'other-bot-entry' }), { code: 'EXECUTION_NOT_FOUND' });
-  const detail = ledger.query(botId, run.id, { executionId: 'entry-0' });
-  detail.entry!.target = 'changed copy';
-  assert.notEqual(run.executions![0].target, 'changed copy');
 });

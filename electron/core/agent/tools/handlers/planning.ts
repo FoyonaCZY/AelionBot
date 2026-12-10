@@ -11,6 +11,4 @@ export const PLANNING_HANDLERS: Record<string, ToolHandler> = {
   goal_set: workItem,
   goal_read: workItem,
   goal_update: workItem,
-  execution_list: ({ bot, args, runId, deps }) => deps.ledger.query(bot.id, runId, args),
-  execution_resolve: ({ bot, args, runId, deps }) => deps.ledger.resolve(bot.id, runId, args),
 };

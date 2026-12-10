@@ -301,7 +301,7 @@ export function filesystemError(error: unknown, path: string) {
   const code = (error as NodeJS.ErrnoException)?.code;
   if (code === 'ENOENT')
     return new FileToolError('FILE_NOT_FOUND', `文件或目录不存在：${path}。请先列出目录或查找文件，再使用返回的路径`);
-  if (code === 'EISDIR') return new FileToolError('IS_DIRECTORY', `这是目录：${path}，请使用列目录工具`);
+  if (code === 'EISDIR') return new FileToolError('IS_DIRECTORY', `这是目录：${path}，请用 find_files 列出它的内容`);
   if (code === 'ENOTDIR') return new FileToolError('NOT_DIRECTORY', `路径不是目录：${path}`);
   if (code === 'EACCES' || code === 'EPERM') return new FileToolError('ACCESS_DENIED', `操作系统拒绝访问：${path}`);
   return error;

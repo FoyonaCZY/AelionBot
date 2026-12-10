@@ -154,7 +154,6 @@ const SINK_ALLOWED_TOOLS = new Set([
   'exec_command',
   'write_stdin',
   'python_execute',
-  'python_session',
   'mcp_call',
   'code_exec',
 ]);
