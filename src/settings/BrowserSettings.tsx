@@ -82,7 +82,7 @@ export function BrowserSettings({
   const guide = () => void window.aelion.openExternalUrl(extensionGuideUrl(language)).catch(() => {});
   return (
     <>
-      <SettingsSection title={t('浏览器')}>
+      <SettingsSection>
         <div className="settings-card">
           <div className="settings-switch-row">
             <div className="settings-row-copy">
@@ -128,11 +128,6 @@ export function BrowserSettings({
             />
           </div>
         )}
-        <p className="browser-note">
-          {t(
-            'Bot 第一次在某个网站上操作时，会按当前的权限模式确认：每次询问时由你决定，自动审批时由审核模型判断，完全访问时直接进行。Bot 操作的网页上会显示提示，你可以随时点“停止”。',
-          )}
-        </p>
       </SettingsSection>
       {view.enabled && (
         <SettingsSection

@@ -38,6 +38,7 @@ import { DraftComposer } from '../chat/DraftComposer';
 import type { Drafts } from '../app/use-drafts';
 import { sameProps } from '../ui/equality';
 import { useStableHandlers } from '../ui/use-stable-handlers';
+import { useSettled } from '../ui/motion';
 import { ConversationInteractions } from '../chat/InteractionPrompts';
 import { GroupAvatar } from './GroupAvatar';
 import { GroupPersonaPanel, PersonaHoverCard } from './GroupPersonaPanel';
@@ -149,6 +150,7 @@ export function GroupConversation({
   };
   // Where the reader left the bottom: messages after it are counted as new instead of scrolling to them.
   const [leftAt, setLeftAt] = useState<string>();
+  useSettled(body, group.id);
   const lastMessageId = () => page?.messages.at(-1)?.id || '';
   const following = (value: boolean) => {
     follow.current = value;

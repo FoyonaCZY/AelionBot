@@ -53,6 +53,9 @@
 }
 .permission-body {
   min-height: 0;
+  /* Room for the rings of the fields and options in it, which the scroller would cut. */
+  margin: 0 -8px;
+  padding: 2px 8px;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -201,11 +204,11 @@
   align-items: center;
   width: min(350px, calc(100vw - 32px));
   padding: 8px;
-  background: light-dark(#fff, #212121);
-  border: 1px solid var(--surface-line);
-  border-radius: 17px 17px 17px 7px;
-  box-shadow: var(--elev-2);
-  color: light-dark(#484848, #d8d8d8);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--surface-float);
+  box-shadow: var(--elev-3);
+  color: var(--text-ink);
 }
 .interaction-notification-open {
   display: flex;
@@ -220,7 +223,7 @@
 .interaction-notification-open:hover {
   background: light-dark(#f7f7f7, #222222);
 }
-.interaction-notification-open > span:not(.notification-view) {
+.interaction-notification-open > span:not(.notification-view, .avatar, .group-avatar) {
   flex: 1;
   min-width: 0;
 }
@@ -332,42 +335,90 @@
 }
 .question-card fieldset {
   border: 0;
-  margin: 0 0 16px;
+  margin: 0;
   padding: 0;
   min-width: 0;
 }
+.question-card fieldset + fieldset {
+  margin-top: 20px;
+}
 .question-card legend {
-  font-weight: var(--weight-body);
   margin-bottom: 10px;
+  padding: 0;
+  color: var(--text-ink);
+  font-size: var(--text-control);
+  font-weight: var(--weight-label);
+  line-height: 1.6;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* An option is a row you press; the picked one is filled and ringed in the state blue. */
+.question-options {
+  display: grid;
+  gap: 6px;
 }
 .question-option {
   display: flex;
-  gap: 9px;
   align-items: flex-start;
-  padding: 6px 0;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-size: var(--text-control);
+  line-height: 1.6;
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    box-shadow var(--motion-fast),
+    scale var(--motion-glide-time) var(--motion-glide);
 }
-.question-option input {
-  margin-top: 4px;
-  accent-color: var(--accent, light-dark(#7091bd, #b2c2d8));
+.question-option > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.question-option:hover {
+  background: var(--ctl-fill);
+}
+.question-option:active {
+  scale: 0.99;
+}
+.question-option:has(input:checked) {
+  background: var(--ctl-accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--ctl-accent);
+  color: var(--text-ink);
+}
+.question-option:has(input:focus-visible) {
+  outline: 2px solid var(--ctl-accent-ring);
+  outline-offset: 2px;
+}
+:root .question-option > input:focus-visible {
+  outline: none;
+}
+.question-card fieldset:disabled .question-option {
+  cursor: default;
 }
 .question-card textarea {
+  display: block;
+  field-sizing: content;
   width: 100%;
   box-sizing: border-box;
-  margin-top: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--line, light-dark(#e7e7e7, #3f3f3f));
-  border-radius: var(--radius-md);
-  background: var(--surface, light-dark(#fff, #212121));
+  min-height: 40px;
+  max-height: 160px;
+  margin-top: 6px;
+  padding: 9px 12px;
+  border: 0;
   color: inherit;
   font: inherit;
-  resize: vertical;
+  font-size: var(--text-control);
+  line-height: 1.6;
+  resize: none;
   outline: none;
+}
+.question-card fieldset:not(:has(.question-options)) textarea {
   min-height: 64px;
 }
 .conversation-request.question-card {
-  max-height: min(560px, 55dvh);
+  max-height: min(620px, 62dvh);
 }
 .conversation-request.vault-card {
   max-height: min(560px, 60dvh);

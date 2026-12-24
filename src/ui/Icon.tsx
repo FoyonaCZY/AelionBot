@@ -259,6 +259,25 @@ export function Icon({ name, size = 20 }: { name: string; size?: number }) {
         <path d="M3 8h18M7 12h5M7 15h8M16 12h1" />
       </>
     ),
+    key: (
+      <>
+        <circle cx="8" cy="15.5" r="4.5" />
+        <path d="m11.2 12.3 8.3-8.3M16.5 7l2.5 2.5M13.5 10l2 2" />
+      </>
+    ),
+    card: (
+      <>
+        <rect x="2.5" y="5" width="19" height="14" rx="3" />
+        <path d="M2.5 9.700h19M6.5 14.800h4" />
+      </>
+    ),
+    contact: (
+      <>
+        <rect x="2.5" y="4.5" width="19" height="15" rx="3" />
+        <circle cx="8.7" cy="10.3" r="2.2" />
+        <path d="M5.3 16a3.5 3.5 0 0 1 6.8 0M15 9.500h3.500M15 13.500h3.5" />
+      </>
+    ),
     lock: (
       <>
         <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
@@ -370,6 +389,7 @@ export function Icon({ name, size = 20 }: { name: string; size?: number }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      data-icon={name}
     >
       {shapes[name] || shapes.file}
     </svg>

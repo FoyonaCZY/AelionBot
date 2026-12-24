@@ -244,7 +244,7 @@ export function KnowledgeSettings({
     </button>
   );
   return (
-    <SettingsSection title={t('知识库')} aside={view.bases.length ? createButton : undefined}>
+    <SettingsSection aside={view.bases.length ? createButton : undefined}>
       {!view.semantic && (
         <p className="knowledge-note">
           {t('现在按关键词检索。')}

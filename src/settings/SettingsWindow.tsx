@@ -80,7 +80,8 @@ export function SettingsWindow({
   useEffect(() => {
     if (content.current) content.current.scrollTop = 0;
   }, [tab]);
-  useSwitchMotion(content, tab);
+  // The page's parts arrive one after the other; a page that is one wrapper lends its own parts.
+  useSwitchMotion(content, tab, ':scope > :not(:only-child), :scope > :only-child > :not([hidden])');
   const page =
     tab === 'profile'
       ? profilePage
@@ -134,16 +135,53 @@ export function SettingsWindow({
   );
 }
 
-/** A labelled group of settings; `aside` sits at the end of the label line (a count, a small action). */
-export function SettingsSection({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+/**
+ * A group of settings. `title` labels it, unless it is the page's first group and would only repeat the page's own
+ * title; `aside` sits at the end of the label line (a count, a small action).
+ */
+export function SettingsSection({
+  title,
+  aside,
+  children,
+}: {
+  title?: string;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="settings-section">
-      <div className="settings-section-heading">
-        <h3>{title}</h3>
-        {aside}
-      </div>
+      {(title || aside) && (
+        <div className="settings-section-heading">
+          {title && <h3>{title}</h3>}
+          {aside}
+        </div>
+      )}
       {children}
     </section>
+  );
+}
+
+/** The search field at the top of a settings page's list. */
+export function SettingsSearch({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="settings-search">
+      <Icon name="search" size={16} />
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
   );
 }
 

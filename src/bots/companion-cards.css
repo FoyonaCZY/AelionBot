@@ -1,12 +1,11 @@
 .companion-surface {
   --companion-ink: light-dark(#333333, #e0e0e0);
   --companion-muted: light-dark(#7d7d7d, #c5c5c5);
-  --companion-line: light-dark(#eaeaea, #3f3f3f);
-  background: light-dark(#fff, #212121);
-  border: 1px solid var(--companion-line);
-  border-radius: 20px 20px 20px 8px;
+  background: var(--surface-float);
+  border: 0;
+  border-radius: var(--radius-xl);
   color: var(--companion-ink);
-  box-shadow: 0 2px 8px #28282804;
+  box-shadow: var(--elev-2);
 }
 .companion-badge {
   position: relative;

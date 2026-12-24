@@ -1,23 +1,13 @@
 .media-use-tabs {
   display: flex;
-  gap: clamp(10px, 3vw, 30px);
-  margin-block: 8px 16px;
-  border-bottom: 1px solid var(--surface-line);
+  margin-block: 12px 16px;
   overflow-x: auto;
+  scrollbar-width: none;
 }
-.media-use-tabs button {
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  min-height: var(--size-lg);
-  font-size: var(--text-control);
+.media-use-tabs > button {
+  display: flex;
+  flex-shrink: 0;
   white-space: nowrap;
-  border-bottom: 2px solid transparent;
-}
-.media-use-tabs button[aria-pressed='true'] {
-  border-bottom-color: currentColor;
-  color: var(--text-ink);
-  font-weight: var(--weight-heading);
 }
 .media-banner {
   display: flex;
@@ -423,10 +413,6 @@
   color: light-dark(#777, #c8c8c8);
   font-size: var(--text-small);
 }
-.settings-modal .provider-clear-key input {
-  width: auto;
-  margin: 0;
-}
 @media (max-width: 1050px) {
   .provider-row {
     gap: 9px;
@@ -557,6 +543,13 @@
   gap: 16px;
   min-height: 56px;
   padding: 10px 0;
+}
+/* A yes/no row: the words take the room and the switch its own width. */
+.settings-modal .model-assignment-panel .settings-row.provider-hosted-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.model-assignment-panel .model-assignment > .secondary-button {
+  margin: 4px 0 14px;
 }
 .settings-modal .model-assignment-panel .settings-row > span {
   color: var(--text-ink);

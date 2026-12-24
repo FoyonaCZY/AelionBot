@@ -4,7 +4,8 @@ import './shell.css';
 import { usePreviewWorkbench } from '../preview/PreviewWorkbench';
 import { useAgentPreview } from '../preview/use-agent-preview';
 import { useAppearance } from './use-appearance';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { displayBotPalette } from '../../shared/chat/bot-colors';
 import { workspaceKey } from '../../shared/types/work-types';
 import { FilePreviewProvider, PreviewScopeProvider } from '../preview/FilePreviewContext';
 import type { Bot, InteractionRequest, WorkSession } from '../../shared/types/core';
@@ -426,7 +427,12 @@ function AppContent() {
       scope={group ? { kind: 'group', id: group.id } : bot ? { kind: 'bot', id: bot.id } : undefined}
     >
       <BotAvatarProvider bots={state.bots}>
-        <div className="app-shell" data-platform={state.platform} data-page={page}>
+        <div
+          className="app-shell"
+          data-platform={state.platform}
+          data-page={page}
+          style={bot && !group ? ({ '--frame-accent': displayBotPalette(bot).color } as CSSProperties) : undefined}
+        >
           <div
             className="window-drag-strip"
             aria-hidden="true"

@@ -39,7 +39,7 @@ export function RemoteSettings({ view, onNotify }: { view?: RemoteView; onNotify
   const pairing = view.pairing;
   return (
     <>
-      <SettingsSection title={t('手机访问')}>
+      <SettingsSection>
         <div className="settings-card">
           <div className="settings-switch-row">
             <div className="settings-row-copy">

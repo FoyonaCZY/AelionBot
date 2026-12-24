@@ -1,0 +1,361 @@
+/*
+ * What the app is made of. Three layers, from the back to the front:
+ *
+ * - The frame: the sidebar and the edges of the window. It takes a breath of the open Bot's colour, which drifts over
+ *   when another conversation opens.
+ * - The sheet: the conversation, laid on the frame with round corners on its left and a soft edge.
+ * - What stands on the sheet: cards, bubbles, the composer, menus, dialogs. Each catches light along its top edge and
+ *   drops a shadow by how high it stands (--lift, --elev-1/2/3 in tokens.css).
+ *
+ * Two rules keep the text sharp (ClearType) instead of gray. Nothing that is on screen while people read may carry a
+ * backdrop-filter: under one, Chromium draws every line of text around it in gray. Only the layer behind a dialog
+ * blurs, and what it blurs is out of focus anyway. And a surface that holds text has an opaque background colour of
+ * its own, so the sidebar paints the frame again instead of letting it show through.
+ *
+ * The second half is the sliding selection: the capsule behind the current tab, segment or row is one element that
+ * moves to the next choice instead of being repainted there. The chosen item names itself as the anchor and the
+ * container's ::before follows it, so a component only has to mark its choice (aria-selected, aria-pressed, .selected).
+ */
+@property --ambient {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+/* ---------- The frame ---------- */
+.app-shell::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+}
+.app-shell::before,
+.app-shell > .sidebar {
+  --ambient: var(--frame-accent, light-dark(#8e97ad, #6d7690));
+  background-color: var(--surface-frame);
+  background-image:
+    radial-gradient(
+      560px 420px at 0% 0%,
+      color-mix(in oklab, var(--ambient) var(--ambient-near, 13%), transparent),
+      transparent 100%
+    ),
+    radial-gradient(
+      460px 520px at 60px 100%,
+      color-mix(in oklab, var(--ambient) var(--ambient-far, 9%), transparent),
+      transparent 100%
+    );
+}
+/* The shade the sheet throws on the frame, painted here because the sidebar lies over the sheet's own shadow. */
+.app-shell > .sidebar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  background: linear-gradient(to left, light-dark(rgba(28, 32, 54, 0.05), rgba(0, 0, 0, 0.28)), transparent);
+  pointer-events: none;
+}
+:root[data-theme='dark'] .app-shell::before,
+:root[data-theme='dark'] .app-shell > .sidebar {
+  --ambient-near: 18%;
+  --ambient-far: 12%;
+}
+
+/* ---------- The sheet ---------- */
+.app-shell > .conversation {
+  box-shadow: 0 0 0 0.5px var(--hairline);
+}
+@media (min-width: 621px) {
+  body:not(:has(.fp-panel[data-layout='docked'])) .app-shell > .conversation {
+    border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+  }
+  body:not(:has(.fp-panel[data-layout='docked'])) .app-shell > .conversation > :is(.messages, .empty-workspace) {
+    border-radius: inherit;
+  }
+  body:not(:has(.fp-panel[data-layout='docked'])) .app-shell > .conversation > .chat-header {
+    border-top-left-radius: inherit;
+  }
+}
+
+/* Beside a docked preview the chat is a card of its own on a plain ground (preview-workbench.css). */
+@media (min-width: 1000px) {
+  body:has(.fp-panel[data-layout='docked']) .app-shell::before {
+    display: none;
+  }
+}
+
+/* ---------- Bubbles and the composer ---------- */
+/* Your own bubble is lit from above in its own colour. */
+:root :is(.message-row.user .bubble:not(.is-media), .from-user .group-message-bubble, .peer-message.user .peer-bubble) {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--user-bubble) 91%, #fff), var(--user-bubble) 85%);
+  box-shadow:
+    inset 0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.16)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 1px 2px light-dark(rgba(28, 32, 54, 0.1), rgba(0, 0, 0, 0.3)),
+    0 6px 14px -8px color-mix(in oklab, var(--user-bubble) 65%, transparent);
+}
+:root .send-button:not(:disabled) {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--send-fill) 86%, #fff), var(--send-fill) 80%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(0, 0, 0, 0.12),
+    0 5px 12px -5px color-mix(in oklab, var(--send-fill) 60%, transparent);
+}
+:root .send-button {
+  transition:
+    background-color var(--motion-view),
+    color var(--motion-view),
+    box-shadow var(--motion-view),
+    scale var(--motion-glide-time) var(--motion-glide);
+}
+:root .send-button:not(:disabled):hover {
+  scale: 1.06;
+}
+:root .send-button:not(:disabled):active {
+  scale: 0.92;
+}
+:root .floating-composer .composer {
+  transition: box-shadow var(--motion-view) ease;
+}
+:root .floating-composer .composer:focus-within {
+  box-shadow:
+    0 0 0 0.5px light-dark(rgba(24, 28, 48, 0.12), rgba(255, 255, 255, 0.14)),
+    0 2px 4px light-dark(rgba(28, 32, 54, 0.05), rgba(0, 0, 0, 0.3)),
+    0 10px 24px -8px light-dark(rgba(28, 32, 54, 0.14), rgba(0, 0, 0, 0.45)),
+    0 28px 52px -24px light-dark(rgba(28, 32, 54, 0.26), rgba(0, 0, 0, 0.65)),
+    var(--rim);
+}
+
+/* ---------- Corners ---------- */
+/* Cards and bubbles turn their corners the way a pebble does, without the point where a circle meets a line. Nothing
+   that clips its content is listed: a clip in this shape needs a mask. */
+:root
+  :is(
+    .bubble,
+    .group-message-bubble,
+    .peer-bubble,
+    .settings-card,
+    .companion-surface,
+    .bot-item,
+    .session-item,
+    .settings-nav-item,
+    .settings-me,
+    .floating-composer .work-items-panel,
+    .bot-context-menu,
+    .new-conversation-menu,
+    .composer-add-menu,
+    .plugins-add-menu,
+    .message-context-menu
+  ),
+:root :is(.bot-list, .settings-rail)::before {
+  corner-shape: superellipse(1.3);
+}
+
+/* ---------- Dialogs ---------- */
+:root
+  :is(
+    .modal-backdrop:not(.computer-backdrop),
+    .peer-chat-layer,
+    .scheduled-layer,
+    .mcp-snippet-backdrop,
+    .plugins-layer,
+    .plugin-drawer-layer,
+    .fp-unsaved-backdrop
+  ) {
+  backdrop-filter: var(--dim-blur);
+}
+/* A dialog over a dialog dims lightly once more, and does not blur the blur. */
+:root .modal-backdrop ~ .modal-backdrop,
+:root .modal-backdrop.vault-modal-backdrop,
+:root .plugin-drawer-layer,
+:root :is(.plugins-layer, .modal-backdrop) :is(.modal-backdrop, .mcp-snippet-backdrop),
+body:has(.plugins-layer, .settings-backdrop) .mcp-snippet-backdrop {
+  background-color: light-dark(rgba(26, 28, 44, 0.16), rgba(0, 0, 0, 0.34));
+  backdrop-filter: blur(4px);
+}
+:is(.gg-dialog, .gp-dialog)[open]::backdrop {
+  backdrop-filter: var(--dim-blur);
+}
+/* The Bots hold still while a dialog is over them, so the blur behind it is drawn once and kept. */
+.app-shell:has(> .motion-presence:not([data-leaving]) > :is(.modal-backdrop, .plugins-layer))
+  > :is(.sidebar, .conversation, .details)
+  .avatar
+  * {
+  animation-play-state: paused !important;
+}
+
+/* ---------- The sliding selection ---------- */
+:root
+  :is(
+    .design-tabs,
+    .model-settings-navigation,
+    .usage-segmented,
+    .scheduled-trigger-kinds,
+    .memory-tabs,
+    .memory-views,
+    .vc-seg,
+    .plugin-tabs,
+    .provider-editor-tabs,
+    .usage-tabs,
+    .bot-palette-tabs,
+    .plugins-tabs,
+    .design-chips,
+    .gp-tabs,
+    .settings-filters,
+    .media-use-tabs,
+    .scheduled-filters,
+    .settings-rail,
+    .bot-list,
+    .memory-scopes
+  ) {
+  position: relative;
+  isolation: isolate;
+  anchor-scope: --chosen;
+}
+:root
+  :is(
+    .design-tabs,
+    .model-settings-navigation,
+    .usage-segmented,
+    .scheduled-trigger-kinds,
+    .memory-tabs,
+    .memory-views,
+    .vc-seg,
+    .plugin-tabs,
+    .provider-editor-tabs,
+    .usage-tabs,
+    .bot-palette-tabs,
+    .plugins-tabs,
+    .design-chips,
+    .gp-tabs,
+    .settings-filters,
+    .media-use-tabs,
+    .scheduled-filters,
+    .memory-scopes
+  )
+  > button:is(
+    [aria-selected='true'],
+    [aria-pressed='true'],
+    [aria-checked='true'],
+    [aria-current='true'],
+    .is-active,
+    .selected
+  ),
+:root .settings-rail :is(.settings-nav-item, .settings-me).active,
+:root .bot-list :is(.bot-item, .session-item).selected {
+  anchor-name: --chosen;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+:root
+  :is(
+    .design-tabs,
+    .model-settings-navigation,
+    .usage-segmented,
+    .scheduled-trigger-kinds,
+    .memory-tabs,
+    .memory-views,
+    .vc-seg,
+    .plugin-tabs,
+    .provider-editor-tabs,
+    .usage-tabs,
+    .bot-palette-tabs,
+    .plugins-tabs,
+    .design-chips,
+    .gp-tabs,
+    .settings-filters,
+    .media-use-tabs,
+    .scheduled-filters,
+    .memory-scopes
+  ):has(
+    > button:is(
+        [aria-selected='true'],
+        [aria-pressed='true'],
+        [aria-checked='true'],
+        [aria-current='true'],
+        .is-active,
+        .selected
+      )
+  )::before,
+:root .settings-rail:has(.active)::before,
+:root .bot-list:has(:is(.bot-item, .session-item).selected)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  position-anchor: --chosen;
+  top: anchor(top);
+  right: anchor(right);
+  bottom: anchor(bottom);
+  left: anchor(left);
+  border-radius: var(--chosen-radius, var(--radius-pill));
+  background: var(--ctl-raised);
+  pointer-events: none;
+}
+:root :is(.settings-rail, .bot-list, .memory-scopes) {
+  --chosen-radius: var(--radius-md);
+}
+:root .bot-list::before {
+  background: light-dark(rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.1)) !important;
+  box-shadow:
+    0 0 0 0.5px var(--hairline),
+    0 1px 2px light-dark(rgba(28, 32, 54, 0.05), rgba(0, 0, 0, 0.2)),
+    0 5px 14px -8px light-dark(rgba(28, 32, 54, 0.18), rgba(0, 0, 0, 0.5));
+}
+/* On a track, the capsule is a key standing in it. */
+:root
+  :is(
+    .design-tabs,
+    .model-settings-navigation,
+    .usage-segmented,
+    .scheduled-trigger-kinds,
+    .memory-tabs,
+    .memory-views,
+    .vc-seg
+  )::before {
+  background: var(--ctl-key) !important;
+  box-shadow: var(--ctl-key-shadow);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell::before,
+  .app-shell > .sidebar {
+    transition: --ambient 700ms ease;
+  }
+  :root
+    :is(
+      .design-tabs,
+      .model-settings-navigation,
+      .usage-segmented,
+      .scheduled-trigger-kinds,
+      .memory-tabs,
+      .memory-views,
+      .vc-seg,
+      .plugin-tabs,
+      .provider-editor-tabs,
+      .usage-tabs,
+      .bot-palette-tabs,
+      .plugins-tabs,
+      .design-chips,
+      .gp-tabs,
+      .settings-filters,
+      .media-use-tabs,
+      .scheduled-filters,
+      .media-use-tabs,
+      .scheduled-filters,
+      .settings-rail,
+      .bot-list,
+      .memory-scopes
+    )::before {
+    transition:
+      top var(--motion-glide-time) var(--motion-glide),
+      right var(--motion-glide-time) var(--motion-glide),
+      bottom var(--motion-glide-time) var(--motion-glide),
+      left var(--motion-glide-time) var(--motion-glide);
+  }
+}
+@media (forced-colors: active) {
+  :root :is(.settings-rail, .bot-list, .settings-filters, .memory-scopes)::before {
+    border: 1px solid Highlight;
+  }
+}

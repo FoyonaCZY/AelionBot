@@ -747,28 +747,37 @@ function QuestionCard({ request }: { request: Questions }) {
         <div className="request-heading-copy">
           <h2>{t('需要你的回答')}</h2>
         </div>
+        {request.questions.length > 1 && (
+          <span className="settings-badge" aria-live="polite">
+            {request.questions.filter((question) => answers[question.id]?.trim()).length}/{request.questions.length}
+          </span>
+        )}
       </header>
       <div className="permission-body">
         {request.questions.map((question) => (
           <fieldset key={question.id} disabled={sending}>
             <legend>{question.title}</legend>
-            {question.options?.map((option) => (
-              <label className="question-option" key={option}>
-                <input
-                  type="radio"
-                  name={`${request.id}-${question.id}`}
-                  checked={answers[question.id] === option}
-                  onChange={() => setAnswers({ ...answers, [question.id]: option })}
-                />
-                <span>{option}</span>
-              </label>
-            ))}
+            {question.options && (
+              <div className="question-options">
+                {question.options.map((option) => (
+                  <label className="question-option" key={option}>
+                    <input
+                      type="radio"
+                      name={`${request.id}-${question.id}`}
+                      checked={answers[question.id] === option}
+                      onChange={() => setAnswers({ ...answers, [question.id]: option })}
+                    />
+                    <span>{option}</span>
+                  </label>
+                ))}
+              </div>
+            )}
             <textarea
               aria-label={t('{title}：填写回答', { title: question.title })}
               placeholder={question.options ? t('也可以填写自己的答案') : t('填写回答')}
               value={question.options?.includes(answers[question.id]) ? '' : answers[question.id] || ''}
               maxLength={4000}
-              rows={2}
+              rows={question.options ? 1 : 2}
               onChange={(event) => setAnswers({ ...answers, [question.id]: event.target.value })}
             />
           </fieldset>

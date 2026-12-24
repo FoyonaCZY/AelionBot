@@ -12,24 +12,32 @@
   --radius-xs: 6px; /* inline code, checkboxes, small marks */
   --radius-sm: 8px; /* menu items, step rows, compact controls */
   --radius-md: 10px; /* fields, selects, list rows, blocks inside a bubble */
-  --radius-lg: 14px; /* cards, menus, popovers */
-  --radius-xl: 18px; /* dialogs, bubbles, cards floating over the conversation */
+  --radius-lg: 16px; /* cards, menus, popovers */
+  --radius-xl: 20px; /* dialogs, bubbles, cards floating over the conversation */
   --radius-pill: 999px; /* buttons, tabs, chips, search fields */
 
-  /* Elevation says how far something floats. A card that is part of a page has a hairline (--surface-line) instead. */
+  /* Light. Every raised surface catches it along its top edge (--rim) and drops a shadow that is close and crisp
+     near the object, wide and faint further out. A card that is part of a page has a hairline and --lift instead. */
+  --hairline: light-dark(rgba(24, 28, 48, 0.08), rgba(255, 255, 255, 0.09));
+  --rim: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.07));
+  --lift:
+    0 1px 2px light-dark(rgba(28, 32, 54, 0.04), rgba(0, 0, 0, 0.2)),
+    0 6px 16px -10px light-dark(rgba(28, 32, 54, 0.12), rgba(0, 0, 0, 0.4));
   --elev-1:
-    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.09)),
-    0 1px 4px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.35));
+    0 0 0 0.5px var(--hairline), 0 1px 2px light-dark(rgba(28, 32, 54, 0.07), rgba(0, 0, 0, 0.3)),
+    0 3px 8px -2px light-dark(rgba(28, 32, 54, 0.08), rgba(0, 0, 0, 0.3)), var(--rim);
   --elev-2:
-    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.09)),
-    0 2px 6px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.3)),
-    0 12px 32px -12px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.6));
+    0 0 0 0.5px var(--hairline), 0 1px 2px light-dark(rgba(28, 32, 54, 0.05), rgba(0, 0, 0, 0.3)),
+    0 6px 16px -6px light-dark(rgba(28, 32, 54, 0.1), rgba(0, 0, 0, 0.4)),
+    0 20px 40px -20px light-dark(rgba(28, 32, 54, 0.2), rgba(0, 0, 0, 0.6)), var(--rim);
   --elev-3:
-    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1)),
-    0 8px 24px light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.35)),
-    0 28px 72px -20px light-dark(rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.7));
-  /* The layer under every dialog. */
-  --dim: light-dark(rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.55));
+    0 0 0 0.5px light-dark(rgba(24, 28, 48, 0.1), rgba(255, 255, 255, 0.12)),
+    0 4px 12px light-dark(rgba(28, 32, 54, 0.06), rgba(0, 0, 0, 0.3)),
+    0 24px 56px -16px light-dark(rgba(28, 32, 54, 0.24), rgba(0, 0, 0, 0.6)),
+    0 60px 110px -40px light-dark(rgba(28, 32, 54, 0.32), rgba(0, 0, 0, 0.7)), var(--rim);
+  /* The layer under every dialog: a light tint, and the app behind it out of focus. */
+  --dim: light-dark(rgba(26, 28, 44, 0.24), rgba(0, 0, 0, 0.5));
+  --dim-blur: blur(10px) saturate(1.15);
 
   /* Control heights: in list rows and popovers, icon buttons and tab rows, form fields and buttons. */
   --size-sm: 28px;

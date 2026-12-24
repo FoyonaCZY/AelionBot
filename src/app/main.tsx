@@ -7,6 +7,7 @@ import '../settings/settings.css';
 import '../styles/typography.css';
 import '../styles/theme.css';
 import '../styles/controls.css';
+import '../styles/materials.css';
 import '../styles/motion.css';
 import { initializeAppearance } from './use-appearance';
 import { initializeI18n } from '../i18n';

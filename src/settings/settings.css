@@ -5,13 +5,13 @@
   padding: 28px;
 }
 .modal.settings-modal {
-  --settings-frame: var(--surface-float);
-  --settings-canvas: var(--surface-float);
-  --settings-card: var(--surface-float);
-  --settings-ring: var(--surface-line);
-  --settings-lift: 0 0 0 0 transparent;
+  --settings-frame: light-dark(#f3f3f6, #212124);
+  --settings-canvas: light-dark(#fafafb, #28282b);
+  --settings-card: light-dark(#fff, #303034);
+  --settings-ring: var(--hairline);
+  --settings-lift: var(--lift);
   --settings-line: var(--surface-line);
-  --settings-fill: light-dark(#f8f8f8, #272727);
+  --settings-fill: light-dark(#f6f6f8, #29292d);
   /* Fields share the app-wide tinted fill (src/styles/controls.css). */
   --settings-field: var(--ctl-fill);
   --settings-field-line: light-dark(#e2e2e2, #4b4b4b);
@@ -26,9 +26,9 @@
   --settings-muted: var(--text-muted);
   position: relative;
   display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
-  width: min(1000px, 100%);
-  height: min(740px, calc(100vh - 56px));
+  grid-template-columns: 204px minmax(0, 1fr);
+  width: min(1080px, 100%);
+  height: min(780px, calc(100vh - 56px));
   max-height: none;
   padding: 0;
   overflow: hidden;
@@ -50,6 +50,10 @@
   background: var(--settings-frame);
   border-right: 1px solid var(--settings-line);
   scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.settings-rail:hover {
+  scrollbar-color: light-dark(rgba(45, 45, 45, 0.22), rgba(255, 255, 255, 0.22)) transparent;
 }
 .settings-me {
   display: flex;
@@ -144,6 +148,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  background: var(--settings-canvas);
 }
 .settings-modal .settings-heading {
   display: flex;
@@ -197,6 +202,9 @@
   min-height: 22px;
   margin: 0 4px 8px;
 }
+.settings-section-heading > :only-child:not(h3) {
+  margin-left: auto;
+}
 .settings-modal .settings-section-heading > h3 {
   margin: 0;
   font-size: var(--text-control);
@@ -212,8 +220,10 @@
 .settings-section-heading > .text-button {
   margin: -6px -10px -6px 0;
 }
-/* A card is white on the canvas with a hairline, like a bubble; its rows are split by hairlines. */
-.settings-modal .settings-card {
+/* A card is white on the canvas with a hairline, like a bubble; its rows are split by hairlines. It counts as one class
+   (:where), so a page stylesheet, which loads earlier, can still give its own card another padding: with two classes
+   here such a rule lost without a trace, and the vault's cards had none. */
+:where(.settings-modal) .settings-card {
   padding: 0 16px;
   border-radius: var(--settings-radius);
   background: var(--settings-card);
@@ -260,6 +270,88 @@
   font-size: var(--text-caption);
   line-height: 1.5;
   color: var(--text-muted);
+}
+
+/* ---------- Lists: a search field with its action, a row of filters, then one card of rows ---------- */
+.settings-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.settings-toolbar > :is(button, .aelion-select) {
+  flex-shrink: 0;
+}
+.settings-modal .settings-search {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  height: var(--size-lg);
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--ctl-fill);
+  color: var(--text-muted);
+  cursor: text;
+  transition:
+    background-color var(--motion-fast),
+    box-shadow var(--motion-fast);
+}
+.settings-modal .settings-search:hover {
+  background: var(--ctl-fill-hover);
+}
+.settings-modal .settings-search:focus-within {
+  background: var(--settings-card);
+  box-shadow: var(--ctl-focus);
+}
+/* The dialog's own field style (margin, padding, fill) is for labelled fields; here the capsule is the field. */
+.settings-modal .settings-search > input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-ink);
+  font-size: var(--text-small);
+  line-height: normal;
+}
+.settings-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.settings-filters > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.settings-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--ctl-fill);
+  color: var(--text-secondary);
+  font-size: var(--text-micro);
+  line-height: 20px;
+  white-space: nowrap;
+}
+.settings-badge.is-accent {
+  background: var(--ctl-accent-soft);
+  color: var(--ctl-accent-strong);
+}
+.settings-badge.is-danger {
+  background: var(--ctl-danger-soft);
+  color: var(--ctl-danger);
 }
 
 /* ---------- Fields: filled, borderless until you point at them ---------- */
@@ -488,7 +580,9 @@
   padding: 40px 20px;
   border-radius: var(--settings-radius);
   background: var(--settings-card);
-  box-shadow: 0 0 0 1px var(--settings-ring);
+  box-shadow:
+    0 0 0 1px var(--settings-ring),
+    var(--settings-lift);
   color: var(--text-secondary);
   font-size: var(--text-small);
 }

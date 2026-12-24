@@ -9,11 +9,11 @@ import type {
   MemoryOverview,
 } from '../../shared/types/memory-types';
 import { ModelSelectionFields, validModelSelection } from '../settings/ModelSelectionFields';
-import { ProfileAvatar, SettingsSection, SettingsEmpty } from '../settings/SettingsWindow';
+import { ProfileAvatar, SettingsEmpty, SettingsSearch, SettingsSection } from '../settings/SettingsWindow';
 import { Avatar } from '../ui/Avatar';
 import { Select } from '../ui/Select';
 import { Icon } from '../ui/Icon';
-import { useSwitchMotion } from '../ui/motion';
+import { useListMotion, useSwitchMotion } from '../ui/motion';
 import { useCollapse } from '../ui/use-collapse';
 import { useI18n } from '../i18n';
 import './memory-settings.css';
@@ -381,9 +381,13 @@ export function MemorySettings({
     refreshVersion = useRef(0);
   currentView.current = view;
   const root = useRef<HTMLDivElement>(null),
-    body = useRef<HTMLDivElement>(null);
-  useSwitchMotion(root, page, ':scope > :not([hidden], .memory-topbar)');
+    body = useRef<HTMLDivElement>(null),
+    rows = useRef<HTMLUListElement>(null),
+    inbox = useRef<HTMLUListElement>(null);
+  useSwitchMotion(root, page, ':scope > :not([hidden], .memory-topbar) > *');
   useSwitchMotion(body, selected + pane);
+  useListMotion(rows, items.map((item) => item.id).join());
+  useListMotion(inbox, pending.map((item) => item.id).join());
   const learning = state.cognition?.learning;
   const refresh = useCallback(async () => {
     if (currentView.current !== view) return;
@@ -519,9 +523,9 @@ export function MemorySettings({
           <details className="settings-card memory-inbox" open={pending.length <= 3}>
             <summary>
               <span>{t('等你确认')}</span>
-              <small className="memory-count">{pending.length}</small>
+              <small className="settings-badge is-accent">{pending.length}</small>
             </summary>
-            <ul className="memory-rows">
+            <ul className="memory-rows" ref={inbox}>
               {pending.map((item) => (
                 <MemoryRow
                   key={item.id}
@@ -540,151 +544,145 @@ export function MemorySettings({
             </ul>
           </details>
         )}
-        <div className="memory-scopes" role="group" aria-label={t('选择范围')}>
-          {scopes.map((id) => (
-            <button
-              key={id}
-              type="button"
-              title={labelOf(id)}
-              aria-pressed={selected === id}
-              onClick={() => choose(id)}
-            >
-              {face(id, 22)}
-              <span>{labelOf(id)}</span>
-              {countOf(id) > 0 && <small>{countOf(id)}</small>}
-            </button>
-          ))}
-        </div>
-        <section className="settings-card memory-panel" aria-label={labelOf(selected)}>
-          <header className="memory-scope-head">
-            {face(selected, 36)}
-            <div className="memory-scope-title">
-              <strong>{labelOf(selected)}</strong>
-              {summary && <small>{summary}</small>}
-            </div>
-            {selectedBot && options && (
-              <div className="memory-scope-options">
-                <label className="memory-share">
-                  {t('使用关于你的记忆')}
-                  <Switch
-                    label={t('使用关于你的记忆')}
-                    on={options.shareUser}
-                    disabled={busy}
-                    onChange={() => setBotOptions(selectedBot, { shareUser: !options.shareUser })}
-                  />
-                </label>
-                <Select
-                  className="settings-select"
-                  aria-label={t('记忆方式')}
-                  title={t('记忆方式')}
-                  value={options.mode}
-                  disabled={busy}
-                  onChange={(event) => setBotOptions(selectedBot, { mode: event.target.value as BotOptions['mode'] })}
-                >
-                  <option value="on">{t('使用并记住')}</option>
-                  <option value="read">{t('只用，不记新的')}</option>
-                  <option value="off">{t('不使用')}</option>
-                </Select>
-              </div>
-            )}
-          </header>
-          <div className="memory-toolbar">
-            {selectedBot && (
-              <div className="memory-views" role="group" aria-label={labelOf(selected)}>
-                <button type="button" aria-pressed={pane === 'facts'} onClick={() => setPane('facts')}>
-                  {t('已有记忆')}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={pane === 'episodes'}
-                  onClick={() => {
-                    setPane('episodes');
-                    if (!timeline) loadTimeline(selectedBot);
-                  }}
-                >
-                  {t('做过的事')}
-                </button>
-              </div>
-            )}
-            {pane === 'facts' && (
-              <>
-                <label className="memory-search">
-                  <Icon name="search" size={16} />
-                  <input
-                    type="search"
-                    aria-label={t('搜索记忆')}
-                    placeholder={t('搜索记忆')}
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="memory-filter"
-                  aria-pressed={showArchived}
-                  onClick={() => setShowArchived(!showArchived)}
-                >
-                  <Icon name="archive" size={15} />
-                  {t('显示已归档')}
-                </button>
-              </>
-            )}
+        <div className="memory-layout">
+          <div className="memory-scopes" role="group" aria-label={t('选择范围')}>
+            {scopes.map((id) => (
+              <button
+                key={id}
+                type="button"
+                title={labelOf(id)}
+                aria-pressed={selected === id}
+                onClick={() => choose(id)}
+              >
+                {face(id, 24)}
+                <span>{labelOf(id)}</span>
+                {countOf(id) > 0 && <small>{countOf(id)}</small>}
+              </button>
+            ))}
           </div>
-          <div ref={body} className="memory-panel-body">
-            {pane === 'episodes' && selectedBot ? (
-              timelineFailed ? (
+          <section className="settings-card memory-panel" aria-label={labelOf(selected)}>
+            <header className="memory-scope-head">
+              {face(selected, 36)}
+              <div className="memory-scope-title">
+                <strong>{labelOf(selected)}</strong>
+                {summary && <small>{summary}</small>}
+              </div>
+              {selectedBot && options && (
+                <div className="memory-scope-options">
+                  <label className="memory-share">
+                    {t('使用关于你的记忆')}
+                    <Switch
+                      label={t('使用关于你的记忆')}
+                      on={options.shareUser}
+                      disabled={busy}
+                      onChange={() => setBotOptions(selectedBot, { shareUser: !options.shareUser })}
+                    />
+                  </label>
+                  <Select
+                    className="settings-select"
+                    aria-label={t('记忆方式')}
+                    title={t('记忆方式')}
+                    value={options.mode}
+                    disabled={busy}
+                    onChange={(event) => setBotOptions(selectedBot, { mode: event.target.value as BotOptions['mode'] })}
+                  >
+                    <option value="on">{t('使用并记住')}</option>
+                    <option value="read">{t('只用，不记新的')}</option>
+                    <option value="off">{t('不使用')}</option>
+                  </Select>
+                </div>
+              )}
+            </header>
+            <div className="memory-toolbar">
+              {selectedBot && (
+                <div className="memory-views" role="group" aria-label={labelOf(selected)}>
+                  <button type="button" aria-pressed={pane === 'facts'} onClick={() => setPane('facts')}>
+                    {t('已有记忆')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={pane === 'episodes'}
+                    onClick={() => {
+                      setPane('episodes');
+                      if (!timeline) loadTimeline(selectedBot);
+                    }}
+                  >
+                    {t('做过的事')}
+                  </button>
+                </div>
+              )}
+              {pane === 'facts' && (
+                <>
+                  <SettingsSearch label={t('搜索记忆')} value={query} onChange={setQuery} />
+                  <button
+                    type="button"
+                    className="icon-button memory-archived"
+                    title={t('显示已归档')}
+                    aria-label={t('显示已归档')}
+                    aria-pressed={showArchived}
+                    onClick={() => setShowArchived(!showArchived)}
+                  >
+                    <Icon name="archive" size={16} />
+                  </button>
+                </>
+              )}
+            </div>
+            <div ref={body} className="memory-panel-body">
+              {pane === 'episodes' && selectedBot ? (
+                timelineFailed ? (
+                  <p role="alert" className="memory-panel-state">
+                    {t('记忆加载失败，请重试。')}
+                    <button type="button" className="text-button" onClick={() => loadTimeline(selectedBot)}>
+                      {t('重试')}
+                    </button>
+                  </p>
+                ) : !timeline ? (
+                  <p role="status" className="memory-panel-state">
+                    {t('加载中…')}
+                  </p>
+                ) : timeline.length ? (
+                  <ol className="memory-episodes">
+                    {timeline.map((episode) => (
+                      <li key={episode.id}>
+                        <time>{day(episode.endedAt, language)}</time>
+                        <div>
+                          <strong>{episode.title}</strong>
+                          {episode.summary !== episode.title && <p>{episode.summary}</p>}
+                          {episode.pending.length > 0 && (
+                            <p className="memory-episode-pending">
+                              {t('未完成：{items}', { items: episode.pending.join('；') })}
+                            </p>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <SettingsEmpty icon="clock" title={t('还没有记录')} />
+                )
+              ) : loadFailed ? (
                 <p role="alert" className="memory-panel-state">
                   {t('记忆加载失败，请重试。')}
-                  <button type="button" className="text-button" onClick={() => loadTimeline(selectedBot)}>
+                  <button type="button" className="text-button" onClick={() => void refresh()}>
                     {t('重试')}
                   </button>
                 </p>
-              ) : !timeline ? (
+              ) : loading && !items.length ? (
                 <p role="status" className="memory-panel-state">
                   {t('加载中…')}
                 </p>
-              ) : timeline.length ? (
-                <ol className="memory-episodes">
-                  {timeline.map((episode) => (
-                    <li key={episode.id}>
-                      <time>{day(episode.endedAt, language)}</time>
-                      <div>
-                        <strong>{episode.title}</strong>
-                        {episode.summary !== episode.title && <p>{episode.summary}</p>}
-                        {episode.pending.length > 0 && (
-                          <p className="memory-episode-pending">
-                            {t('未完成：{items}', { items: episode.pending.join('；') })}
-                          </p>
-                        )}
-                      </div>
-                    </li>
+              ) : items.length ? (
+                <ul className="memory-rows" ref={rows}>
+                  {items.map((item) => (
+                    <MemoryRow key={item.id} item={item} busy={busy} run={run} />
                   ))}
-                </ol>
+                </ul>
               ) : (
-                <SettingsEmpty icon="clock" title={t('还没有记录')} />
-              )
-            ) : loadFailed ? (
-              <p role="alert" className="memory-panel-state">
-                {t('记忆加载失败，请重试。')}
-                <button type="button" className="text-button" onClick={() => void refresh()}>
-                  {t('重试')}
-                </button>
-              </p>
-            ) : loading && !items.length ? (
-              <p role="status" className="memory-panel-state">
-                {t('加载中…')}
-              </p>
-            ) : items.length ? (
-              <ul className="memory-rows">
-                {items.map((item) => (
-                  <MemoryRow key={item.id} item={item} busy={busy} run={run} />
-                ))}
-              </ul>
-            ) : (
-              <SettingsEmpty icon="memory" title={query.trim() ? t('没有找到相关记忆') : t('还没有记忆')} />
-            )}
-          </div>
-        </section>
+                <SettingsEmpty icon="memory" title={query.trim() ? t('没有找到相关记忆') : t('还没有记忆')} />
+              )}
+            </div>
+          </section>
+        </div>
       </div>
       <div hidden={page !== 'settings'}>
         {(learning || embedding) && (
@@ -693,11 +691,6 @@ export function MemorySettings({
               <div className="settings-switch-row">
                 <div className="settings-row-copy">
                   <span>{t('自动记忆')}</span>
-                  <small>
-                    {learning.enabled
-                      ? t('对话结束后自动记下以后用得上的事，你可以随时修改或撤销')
-                      : t('已暂停自动记忆，已有记忆仍可使用。')}
-                  </small>
                 </div>
                 <Switch
                   label={t('自动记忆')}

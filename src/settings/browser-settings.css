@@ -47,12 +47,6 @@
   display: flex;
   gap: 8px;
 }
-.browser-note {
-  margin: 12px 2px 0;
-  font-size: var(--text-small);
-  line-height: 1.6;
-  color: var(--text-secondary);
-}
 .browser-device {
   justify-content: flex-start !important;
 }

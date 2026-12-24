@@ -11,9 +11,69 @@
  * measures with getBoundingClientRect (the message list, popovers placed from their own size) only fades.
  */
 :root {
+  /* Lets a fold grow to its content's height (Folds, below). */
+  interpolate-size: allow-keywords;
   /* Two curves: arriving slows into place, leaving speeds away. */
   --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --motion-exit-ease: cubic-bezier(0.4, 0, 1, 1);
+  /* Two springs, for what has weight. --motion-glide settles without passing its mark: a selection sliding to the
+     next tab, a list closing a gap, a switch. --motion-spring passes it by 2%: what pops up over the page. */
+  --motion-glide: linear(
+    0,
+    0.064,
+    0.199,
+    0.349,
+    0.489,
+    0.608,
+    0.705,
+    0.781,
+    0.839,
+    0.883,
+    0.916,
+    0.94,
+    0.957,
+    0.97,
+    0.978,
+    0.985,
+    0.989,
+    0.993,
+    0.995,
+    0.996,
+    1
+  );
+  --motion-spring: linear(
+    0,
+    0.038,
+    0.13,
+    0.25,
+    0.378,
+    0.502,
+    0.616,
+    0.714,
+    0.796,
+    0.862,
+    0.913,
+    0.951,
+    0.979,
+    0.997,
+    1.009,
+    1.016,
+    1.019,
+    1.02,
+    1.019,
+    1.017,
+    1.014,
+    1.012,
+    1.009,
+    1.007,
+    1.005,
+    1.004,
+    1
+  );
+  --motion-glide-time: 380ms;
+  --motion-spring-time: 420ms;
+  /* The step between one item and the next when a group arrives together. */
+  --motion-step: 26ms;
   /* Six durations. */
   --motion-fast: 120ms; /* hover, press and selection colours */
   --motion-menu: 160ms; /* menus, popovers, switches, chevrons */
@@ -33,7 +93,7 @@
 @keyframes motion-view-in {
   from {
     opacity: 0;
-    translate: 0 6px;
+    translate: 0 10px;
   }
 }
 @keyframes motion-fade-in {
@@ -49,43 +109,45 @@
 @keyframes motion-dim-in {
   from {
     background-color: transparent;
+    backdrop-filter: blur(0) saturate(1);
   }
 }
 @keyframes motion-dim-out {
   to {
     background-color: transparent;
+    backdrop-filter: blur(0) saturate(1);
   }
 }
 @keyframes motion-pop-in {
   from {
     opacity: 0;
-    translate: 0 8px;
-    scale: 0.98;
+    translate: 0 16px;
+    scale: 0.95;
   }
 }
 @keyframes motion-pop-out {
   to {
     opacity: 0;
-    translate: 0 4px;
-    scale: 0.98;
+    translate: 0 6px;
+    scale: 0.975;
   }
 }
 @keyframes motion-menu-in {
   from {
     opacity: 0;
-    scale: 0.96;
+    scale: 0.9;
   }
 }
 @keyframes motion-menu-out {
   to {
     opacity: 0;
-    scale: 0.97;
+    scale: 0.96;
   }
 }
 @keyframes motion-drawer-in {
   from {
     opacity: 0;
-    translate: 24px 0;
+    translate: 40px 0;
   }
 }
 @keyframes motion-drawer-out {
@@ -97,7 +159,8 @@
 @keyframes motion-notice-in {
   from {
     opacity: 0;
-    translate: 14px 0;
+    translate: 28px 0;
+    scale: 0.96;
   }
 }
 @keyframes motion-notice-out {
@@ -109,8 +172,8 @@
 @keyframes motion-toast-in {
   from {
     opacity: 0;
-    translate: 0 10px;
-    scale: 0.98;
+    translate: 0 18px;
+    scale: 0.92;
   }
 }
 @keyframes motion-toast-out {
@@ -123,7 +186,14 @@
 @keyframes motion-inline-in {
   from {
     opacity: 0;
-    translate: 0 3px;
+    translate: 0 8px;
+  }
+}
+/* A mark being set: a tick, a badge, a dot. */
+@keyframes motion-mark-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
   }
 }
 /* The one spinner; every busy ring turns once in 0.8s. */
@@ -157,7 +227,7 @@
     .plugin-drawer-layer,
     .fp-unsaved-backdrop
   ) {
-    animation: motion-dim-in var(--motion-pop) ease backwards;
+    animation: motion-dim-in var(--motion-view) ease backwards;
   }
   :is(
     .modal-backdrop > .modal,
@@ -169,14 +239,14 @@
     .fp-unsaved-dialog,
     .gp-dialog[open]
   ) {
-    animation: motion-pop-in var(--motion-pop) var(--motion-ease) backwards;
+    animation: motion-pop-in var(--motion-spring-time) var(--motion-spring) backwards;
   }
   /* The work computer fills the window: it fades in place instead of popping. */
   .modal-backdrop.computer-backdrop > .modal {
     animation-name: motion-fade-in;
   }
   :is(.gg-dialog, .gp-dialog)[open]::backdrop {
-    animation: motion-dim-in var(--motion-pop) ease backwards;
+    animation: motion-dim-in var(--motion-view) ease backwards;
   }
   .motion-presence[data-leaving]
     :is(
@@ -208,7 +278,7 @@
     animation-name: motion-fade-out;
   }
   :is(.plugin-drawer, .gg-drawer) {
-    animation: motion-drawer-in var(--motion-pop) var(--motion-ease) backwards;
+    animation: motion-drawer-in var(--motion-spring-time) var(--motion-spring) backwards;
   }
   .motion-presence[data-leaving] :is(.plugin-drawer, .gg-drawer) {
     animation: motion-drawer-out var(--motion-exit) var(--motion-exit-ease) forwards;
@@ -252,7 +322,7 @@
     .context-usage-panel,
     .pin-bubble
   ) {
-    animation: motion-menu-in var(--motion-menu) var(--motion-ease) backwards;
+    animation: motion-menu-in var(--motion-spring-time) var(--motion-spring) backwards;
   }
   .motion-presence[data-leaving]
     :is(
@@ -302,13 +372,13 @@
 
   /* ---------- Toasts, notices and inline panels ---------- */
   :is(.toast, .fp-notice, .vc-toast) {
-    animation: motion-toast-in var(--motion-pop) var(--motion-ease) backwards;
+    animation: motion-toast-in var(--motion-spring-time) var(--motion-spring) backwards;
   }
   .motion-presence[data-leaving] :is(.toast, .vc-toast) {
     animation: motion-toast-out var(--motion-exit) var(--motion-exit-ease) forwards;
   }
   .interaction-notification {
-    animation: motion-notice-in var(--motion-view) var(--motion-ease) backwards;
+    animation: motion-notice-in var(--motion-spring-time) var(--motion-spring) backwards;
   }
   .motion-presence[data-leaving] .interaction-notification {
     animation: motion-notice-out var(--motion-exit) var(--motion-exit-ease) forwards;
@@ -317,20 +387,123 @@
     animation: motion-fade-in var(--motion-menu) ease backwards;
   }
   .bot-palette-body {
-    animation: motion-view-in var(--motion-view) var(--motion-ease) backwards;
+    animation: motion-view-in var(--motion-glide-time) var(--motion-glide) backwards;
+  }
+
+  /* The rows of a menu come in with it, each a breath after the one above. */
+  :is(
+      .bot-context-menu,
+      .new-conversation-menu,
+      .composer-add-menu,
+      .plugins-add-menu,
+      .message-context-menu,
+      .work-menu-list
+    )
+    > * {
+    animation: motion-inline-in var(--motion-glide-time) var(--motion-glide) backwards;
+    animation-delay: calc(min(sibling-index(), 8) * var(--motion-step) - var(--motion-step));
+  }
+
+  /* ---------- Folds ---------- */
+  /* Every <details> opens by growing. Its content is clipped with a margin, so rings and shadows survive. */
+  details::details-content {
+    block-size: 0;
+    opacity: 0;
+    overflow: clip;
+    overflow-clip-margin: 8px;
+    transition:
+      block-size var(--motion-glide-time) var(--motion-glide),
+      opacity var(--motion-view) ease,
+      content-visibility var(--motion-glide-time) allow-discrete;
+  }
+  details[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+
+  /* ---------- Under the pointer ---------- */
+  /* Icons answer in the direction of what they do. */
+  :is(button, a, summary) > svg[data-icon] {
+    transition:
+      rotate var(--motion-glide-time) var(--motion-glide),
+      translate var(--motion-glide-time) var(--motion-glide),
+      scale var(--motion-glide-time) var(--motion-glide);
+  }
+  :is(button, a):not(:disabled):hover > svg:is([data-icon='close'], [data-icon='plus']) {
+    rotate: 90deg;
+  }
+  :is(button, a):not(:disabled):hover > svg[data-icon='settings'] {
+    rotate: 60deg;
+  }
+  :is(button, a):not(:disabled):hover > svg[data-icon='restart'] {
+    rotate: 180deg;
+  }
+  :is(button, a):not(:disabled):hover > svg[data-icon='download'] {
+    translate: 0 1.5px;
+  }
+  :is(button, a):not(:disabled):hover > svg[data-icon='arrow'] {
+    translate: 2px 0;
+  }
+  :is(button, a):not(:disabled):hover > svg[data-icon='back'] {
+    translate: -2px 0;
+  }
+  .icon-button:not(:disabled):hover > svg:is([data-icon='search'], [data-icon='plugin'], [data-icon='bell']) {
+    scale: 1.1;
+  }
+  /* A tick that replaces a copy icon is set down rather than swapped. */
+  button > svg[data-icon='check'] {
+    animation: motion-mark-in var(--motion-spring-time) var(--motion-spring) backwards;
+  }
+  .app-shell .sidebar :is(.bot-item, .session-item) {
+    transition:
+      background-color var(--motion-fast),
+      scale var(--motion-glide-time) var(--motion-glide);
+  }
+  .app-shell .sidebar :is(.bot-item, .session-item):active {
+    scale: 0.985;
   }
 
   /* ---------- Inside the conversation ---------- */
+  /* A message you send comes up from the composer. Only what arrives after the conversation has settled does so
+     (data-settled, src/app/use-message-follow.ts), and it is the bubble that moves: the row keeps its measured place. */
+  .messages[data-settled]
+    > :is(.message-row.user, .group-message.from-user):nth-last-child(-n + 3)
+    :is(.bubble, .group-message-bubble) {
+    transform-origin: 100% 100%;
+    transition:
+      opacity var(--motion-view) ease,
+      translate var(--motion-spring-time) var(--motion-spring),
+      scale var(--motion-spring-time) var(--motion-spring);
+  }
+  .messages[data-settled] > .streaming-reply:nth-last-child(-n + 3) .bubble {
+    transform-origin: 0 100%;
+    transition:
+      opacity var(--motion-view) ease,
+      translate var(--motion-glide-time) var(--motion-glide);
+  }
+  @starting-style {
+    .messages[data-settled]
+      > :is(.message-row.user, .group-message.from-user):nth-last-child(-n + 3)
+      :is(.bubble, .group-message-bubble) {
+      opacity: 0;
+      translate: 0 22px;
+      scale: 0.94;
+    }
+    .messages[data-settled] > .streaming-reply:nth-last-child(-n + 3) .bubble {
+      opacity: 0;
+      translate: 0 8px;
+    }
+  }
   /* The work computer card only fades: a transform on it would capture the task editor's fixed overlay. */
   :root .app-shell > .details.computer-details,
   .message-hover-actions {
     animation: motion-fade-in var(--motion-menu) ease backwards;
   }
   .pin-chip {
-    animation: motion-menu-in var(--motion-menu) var(--motion-ease) backwards;
+    animation: motion-menu-in var(--motion-spring-time) var(--motion-spring) backwards;
   }
   /* The task editor and the notice are companion surfaces too; they keep the dialog's and the notice's motion. */
   :is(.bot-working-label, .group-decision-card, .companion-surface:not(.scheduled-editor, .interaction-notification)) {
-    animation: motion-inline-in var(--motion-view) var(--motion-ease) backwards;
+    animation: motion-inline-in var(--motion-glide-time) var(--motion-glide) backwards;
   }
 }

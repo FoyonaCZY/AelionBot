@@ -534,6 +534,9 @@
 .skill-group + .skill-group {
   margin-top: 16px;
 }
+.skill-group:first-of-type {
+  margin-top: 8px;
+}
 .skill-group > h3 {
   display: flex;
   align-items: center;

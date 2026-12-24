@@ -28,7 +28,7 @@
 }
 
 /* ---------- Waiting for you: what a Bot is not sure about, from every scope ---------- */
-.settings-modal .settings-card:is(.memory-inbox, .memory-panel) {
+.settings-card:is(.memory-inbox, .memory-panel) {
   padding: 0;
 }
 .memory-inbox {
@@ -37,7 +37,7 @@
 .memory-inbox > summary {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 6px;
   min-height: 46px;
   padding: 0 16px;
   border-radius: var(--settings-radius);
@@ -49,54 +49,64 @@
   border-bottom: 1px solid var(--settings-line);
   border-radius: var(--settings-radius) var(--settings-radius) 0 0;
 }
-.memory-count {
-  min-width: 20px;
-  margin-left: 5px;
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--ctl-accent-soft);
-  color: var(--ctl-accent-strong);
-  font-size: var(--text-micro);
-  font-variant-numeric: tabular-nums;
-  line-height: 18px;
-  text-align: center;
+/* ---------- Whose memory, and beside it what is remembered ---------- */
+.memory-layout {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
 }
-
-/* ---------- Whose memory: you, each Bot, then projects and groups ---------- */
+/* You, each Bot, then projects and groups. It stays in view beside a long list and scrolls by itself. */
 .memory-scopes {
+  position: sticky !important;
+  top: 2px;
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-bottom: 12px;
+  flex-direction: column;
+  gap: 2px;
+  max-height: calc(min(780px, 100vh - 56px) - 170px);
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 .memory-scopes > button {
-  display: inline-flex;
-  gap: 7px;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 9px;
   min-width: 0;
-  max-width: 100%;
-  cursor: pointer;
+  min-height: 40px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+  text-align: left;
 }
-/* The face sits in the round end of the capsule. */
-.memory-scopes > button > :first-child {
-  margin-left: -7px;
+.memory-scopes > button:hover {
+  background: var(--ctl-fill);
+  color: var(--text-ink);
+}
+.memory-scopes > button[aria-pressed='true'] {
+  color: var(--text-ink);
+  font-weight: var(--weight-label);
 }
 .memory-scopes > button > span:not(.avatar, .memory-scope-icon) {
+  flex: 1;
   min-width: 0;
-  max-width: 180px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .memory-scopes > button > small {
-  margin-right: -5px;
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-body);
   font-variant-numeric: tabular-nums;
 }
 .memory-scope-icon {
   display: grid;
   place-items: center;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: var(--ctl-fill);
   color: var(--text-secondary);
@@ -163,35 +173,14 @@
   gap: 8px;
   padding: 0 16px 12px;
 }
-.memory-search {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 160px;
-  gap: 8px;
-  color: var(--text-muted);
-  cursor: text;
-}
-.memory-search input[type='search'] {
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-  height: var(--size-lg);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-ink);
-  font: inherit;
-  font-size: var(--text-small);
-}
-.memory-search input[type='search']:focus {
-  outline: none;
-}
-.memory-filter {
-  display: inline-flex;
+.memory-archived {
   flex-shrink: 0;
-  gap: 6px;
-  cursor: pointer;
+  width: var(--size-lg);
+  height: var(--size-lg);
+}
+.memory-archived[aria-pressed='true'] {
+  background: var(--ctl-accent-soft);
+  color: var(--ctl-accent-strong);
 }
 .memory-panel-body {
   border-top: 1px solid var(--settings-line);
@@ -455,7 +444,7 @@
   gap: 0;
   margin: 0;
 }
-.settings-modal .settings-card.memory-stats {
+.settings-card.memory-stats {
   padding: 0;
 }
 .memory-stats > div {
@@ -522,6 +511,22 @@
   overflow-wrap: anywhere;
 }
 
+/* Narrow: the scopes become a row that scrolls sideways above the list. */
+@container settings-content (max-width: 620px) {
+  .memory-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .memory-scopes {
+    position: relative !important;
+    top: 0;
+    flex-direction: row;
+    overflow-x: auto;
+  }
+  .memory-scopes > button {
+    max-width: 180px;
+  }
+}
 @container settings-content (max-width: 560px) {
   /* The two answers move under what they answer. */
   .memory-row.is-pending > .memory-row-main {

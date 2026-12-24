@@ -1,6 +1,6 @@
 // The blocks a person answers in place: ```choices (tap an answer), ```form (fill in details) and ```calculator
 // (try numbers). An answer goes out through the conversation's composer as the person's own message.
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import {
   calculate,
   choicesReply,
@@ -15,6 +15,7 @@ import {
 import { Icon } from '../ui/Icon';
 import { Select } from '../ui/Select';
 import { useI18n } from '../i18n';
+import { WidgetMessageContext } from './widget-context';
 import { WIDGET_PROMPT_EVENT } from './WidgetSandboxFrame';
 
 /**
@@ -25,20 +26,25 @@ function replyWith(text: string, send: boolean) {
   if (text.trim()) window.dispatchEvent(new CustomEvent(WIDGET_PROMPT_EVENT, { detail: { text, send } }));
 }
 
+/** What was picked in each choices block, so leaving the conversation and coming back does not clear it. */
+const picks = new Map<string, { chosen: number[]; sent: boolean }>();
+
 export function ChoicesView({ spec }: { spec: ChoicesSpec }) {
   const { t } = useI18n(),
-    [chosen, setChosen] = useState<number[]>([]),
-    [sent, setSent] = useState(false);
+    message = useContext(WidgetMessageContext),
+    key = `${message}:${spec.question || ''}:${spec.options.map((option) => option.label).join('|')}`,
+    [{ chosen, sent }, setPick] = useState(() => picks.get(key) || { chosen: [], sent: false });
+  const pick = (next: number[], done: boolean) => {
+    const value = { chosen: next, sent: done };
+    if (message) picks.set(key, value);
+    setPick(value);
+  };
   const choose = (index: number) => {
     if (spec.multiple) {
-      setSent(false);
-      setChosen((current) =>
-        current.includes(index) ? current.filter((item) => item !== index) : [...current, index],
-      );
+      pick(chosen.includes(index) ? chosen.filter((item) => item !== index) : [...chosen, index], false);
       return;
     }
-    setChosen([index]);
-    setSent(true);
+    pick([index], true);
     replyWith(choicesReply(spec, [index]), true);
   };
   return (
@@ -74,7 +80,7 @@ export function ChoicesView({ spec }: { spec: ChoicesSpec }) {
             className="primary-button"
             disabled={!chosen.length}
             onClick={() => {
-              setSent(true);
+              pick(chosen, true);
               replyWith(
                 choicesReply(
                   spec,

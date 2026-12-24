@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { Bot, Snapshot, WorkSession } from '../../shared/types/core';
 import type { GroupSummary } from '../../shared/types/group-types';
 import type { ConversationSearchHit } from '../../shared/chat/conversation-search';
@@ -13,6 +13,7 @@ import { ProfileAvatar, type SettingsTab } from '../settings/SettingsWindow';
 import { Avatar } from '../ui/Avatar';
 import { time } from '../ui/format';
 import { Icon } from '../ui/Icon';
+import { useListMotion } from '../ui/motion';
 import { Presence } from '../ui/Presence';
 import { conversationRows, type SessionRow } from './conversation-list';
 import { SidebarSearchResults } from './SidebarSearchResults';
@@ -96,6 +97,9 @@ export function Sidebar({
     () => conversationRows(state.bots, state.messages, state.groups?.rooms || [], state.runs, state.workSessions || []),
     [state.bots, state.messages, state.groups?.rooms, state.runs, state.workSessions],
   );
+  // A conversation that gets a message glides up to its new place.
+  const list = useRef<HTMLDivElement>(null);
+  useListMotion(list, rows.map((row) => (row.kind === 'group' ? row.group.id : row.bot.id)).join());
   const runSession = (runId: string) => state.runs.find((run) => run.id === runId)?.sessionId;
   // Bots whose sessions are folded away; remembered on this computer only.
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -129,7 +133,9 @@ export function Sidebar({
           ? t('等待你安全录入')
           : pending.kind === 'vault_use'
             ? t('等待你授权使用凭据')
-            : t('等待人工接管')
+            : pending.kind === 'user_input'
+              ? t('等待你的回答')
+              : t('等待人工接管')
       : active
         ? t('正在工作…')
         : introducing
@@ -210,7 +216,7 @@ export function Sidebar({
           />
         </label>
       )}
-      <div className="bot-list conversation-list" role="region" aria-label={t('会话列表')}>
+      <div ref={list} className="bot-list conversation-list" role="region" aria-label={t('会话列表')}>
         {rows
           .filter(
             (row) =>

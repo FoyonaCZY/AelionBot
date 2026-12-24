@@ -141,13 +141,7 @@ export function ScheduledTasks({
       {(scoped.length > 5 || filter !== 'all') && (
         <div className="scheduled-filters" aria-label={t('筛选自动化')}>
           {(['all', 'enabled', 'paused', 'completed'] as const).map((value) => (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={filter === value}
-              className={filter === value ? 'active' : ''}
-              onClick={() => setFilter(value)}
-            >
+            <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
               {value === 'all' ? t('全部') : t(statuses[value])}
             </button>
           ))}

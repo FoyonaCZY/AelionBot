@@ -27,7 +27,9 @@ import { Presence } from '../ui/Presence';
 import { Select } from '../ui/Select';
 import { ipcErrorText } from '../ui/ipc-error';
 import { useI18n } from '../i18n';
-import { SettingsEmpty, SettingsSection } from './SettingsWindow';
+import { useListMotion } from '../ui/motion';
+import { useCollapse } from '../ui/use-collapse';
+import { SettingsEmpty, SettingsSearch } from './SettingsWindow';
 import './vault-settings.css';
 
 interface FieldPreset {
@@ -92,6 +94,8 @@ const FIELD_LABEL_BY_KEY: Record<string, string> = Object.values(CATEGORY_PRESET
     return acc;
   }, {});
 
+FIELD_LABEL_BY_KEY.totp = '动态验证码';
+
 const FIELD_KIND_LABELS: Record<VaultFieldKind, string> = {
   text: '文本',
   email: '邮箱',
@@ -118,6 +122,31 @@ const AUDIT_DECISION_LABELS: Record<NonNullable<VaultAuditEntry['decision']>, st
   'user-run': '任务内允许',
   denied: '已拒绝',
 };
+
+const BINDING_EXAMPLES: Record<VaultBinding['kind'], string> = {
+  domain: 'github.com',
+  host: 'prod.example.com',
+  app: 'Google Chrome',
+  mcp: 'github',
+};
+
+const CATEGORY_ICONS: Record<VaultCategory, string> = {
+  login: 'user',
+  contact: 'contact',
+  card: 'card',
+  ssh_key: 'terminal',
+  api_key: 'code',
+  secret: 'key',
+};
+
+/** What kind of item it is, as a small coloured tile. */
+function VaultGlyph({ category }: { category: VaultCategory }) {
+  return (
+    <span className={`vault-glyph is-${category}`} aria-hidden="true">
+      <Icon name={CATEGORY_ICONS[category]} size={17} />
+    </span>
+  );
+}
 
 const REVEAL_TTL_SECONDS = 30;
 const BINDING_KINDS: ReadonlyArray<VaultBinding['kind']> = ['domain', 'host', 'app', 'mcp'];
@@ -515,16 +544,13 @@ function VaultItemDialog({
       }}
     >
       <section
-        className="modal vault-editor-modal"
+        className="modal vault-editor"
         role="dialog"
         aria-modal="true"
         aria-label={hasExisting ? t('编辑保险库条目') : t('新增保险库条目')}
       >
         <header>
-          <div className="vault-modal-title">
-            <Icon name="lock" size={16} />
-            <h2>{hasExisting ? t('编辑保险库条目') : t('新增保险库条目')}</h2>
-          </div>
+          <h2>{hasExisting ? t('编辑保险库条目') : t('新增保险库条目')}</h2>
           <button
             type="button"
             className="icon-button"
@@ -537,33 +563,33 @@ function VaultItemDialog({
         </header>
 
         <form
-          className="vault-editor-form"
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
           }}
         >
           <div className="vault-editor-scroll">
-            <div className="vault-form-grid">
-              <label className="vault-field-block">
-                <span>{t('分类')}</span>
-                <Select
-                  aria-label={t('分类')}
-                  value={draft.category}
+            <div className="vault-kinds" role="radiogroup" aria-label={t('分类')}>
+              {VAULT_CATEGORIES.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  role="radio"
+                  aria-checked={draft.category === category}
                   disabled={busy}
-                  onChange={(event) => handleCategoryChange(event.target.value as VaultCategory)}
+                  onClick={() => handleCategoryChange(category)}
                 >
-                  {VAULT_CATEGORIES.map((category) => (
-                    <option key={category} value={category}>
-                      {t(VAULT_CATEGORY_LABELS[category])}
-                    </option>
-                  ))}
-                </Select>
-              </label>
+                  <VaultGlyph category={category} />
+                  <span>{t(VAULT_CATEGORY_LABELS[category])}</span>
+                </button>
+              ))}
+            </div>
 
-              <label className="vault-field-block">
-                <span>{t('标题')}</span>
+            <div className="vault-group">
+              <div className="vault-row">
+                <label htmlFor="vault-title">{t('标题')}</label>
                 <input
+                  id="vault-title"
                   type="text"
                   autoFocus
                   maxLength={120}
@@ -572,11 +598,24 @@ function VaultItemDialog({
                   value={draft.title}
                   onChange={(event) => setDraft({ ...draft, title: event.target.value })}
                 />
-              </label>
-
-              <label className="vault-field-block">
-                <span>{t('引用别名 (Slug)')}</span>
+              </div>
+              <div className="vault-row">
+                <label htmlFor="vault-notes">{t('用途')}</label>
                 <input
+                  id="vault-notes"
+                  type="text"
+                  maxLength={300}
+                  disabled={busy}
+                  placeholder={t('例如：日常开发与代码托管账号')}
+                  value={draft.notes}
+                  onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
+                />
+              </div>
+              <div className="vault-row">
+                <label htmlFor="vault-slug">{t('引用名')}</label>
+                <input
+                  id="vault-slug"
+                  className="is-code"
                   type="text"
                   maxLength={64}
                   disabled={busy}
@@ -585,11 +624,11 @@ function VaultItemDialog({
                   value={draft.slug}
                   onChange={(event) => setDraft({ ...draft, slug: event.target.value })}
                 />
-              </label>
-
-              <label className="vault-field-block">
-                <span>{t('标签')}</span>
+              </div>
+              <div className="vault-row">
+                <label htmlFor="vault-tags">{t('标签')}</label>
                 <input
+                  id="vault-tags"
                   type="text"
                   maxLength={120}
                   disabled={busy}
@@ -597,151 +636,86 @@ function VaultItemDialog({
                   value={draft.tagsText}
                   onChange={(event) => setDraft({ ...draft, tagsText: event.target.value })}
                 />
-              </label>
+              </div>
             </div>
 
-            <label className="vault-field-block">
-              <span>{t('用途说明（供 Bot 判断何时选用，勿填明文）')}</span>
-              <input
-                type="text"
-                maxLength={300}
-                disabled={busy}
-                placeholder={t('例如：日常开发与代码托管账号')}
-                value={draft.notes}
-                onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-              />
-            </label>
-
-            <div className="vault-subsection">
-              <div className="vault-subsection-head">
-                <h3>{t('凭据与字段')}</h3>
-                <div className="vault-subsection-actions">
-                  {draft.category === 'ssh_key' && (
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      disabled={busy || !available}
-                      onClick={() => void importSshKey()}
-                    >
-                      <Icon name="folder" size={14} />
-                      {t('从本地文件导入私钥')}
-                    </button>
-                  )}
-                  {hasExisting && (
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      disabled={busy || !available}
-                      onClick={() => (revealed ? clearRevealed() : void revealPlaintext())}
-                    >
-                      <Icon name={revealed ? 'eyeOff' : 'eye'} size={14} />
-                      {revealed ? t('隐藏明文') : t('查看明文')}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {revealed && (
-                <div className="vault-reveal-banner" role="status">
-                  <Icon name="lock" size={14} />
-                  <span>
-                    {t('明文将在 {seconds} 秒后自动隐藏（切换窗口也会立即清除）', { seconds: revealSeconds })}
-                  </span>
-                </div>
+            <div className="vault-group-head">
+              <h3>{t('凭据与字段')}</h3>
+              {draft.category === 'ssh_key' && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy || !available}
+                  onClick={() => void importSshKey()}
+                >
+                  <Icon name="folder" size={14} />
+                  {t('从本地文件导入私钥')}
+                </button>
               )}
-
-              {draft.sshImport && (
-                <div className="vault-import-chip">
-                  <Icon name="file" size={14} />
-                  <span>
-                    {draft.sshImport.fileName} · {draft.sshImport.preview}
-                    {draft.sshImport.encrypted ? ` · ${t('受口令保护')}` : ''}
-                  </span>
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={busy}
-                    onClick={() =>
-                      setDraft((prev) => {
-                        const nextTokens = { ...prev.importTokens };
-                        delete nextTokens.privateKey;
-                        return { ...prev, importTokens: nextTokens, sshImport: undefined };
-                      })
-                    }
-                  >
-                    {t('清除')}
-                  </button>
-                </div>
+              {hasExisting && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy || !available}
+                  onClick={() => (revealed ? clearRevealed() : void revealPlaintext())}
+                >
+                  <Icon name={revealed ? 'eyeOff' : 'eye'} size={14} />
+                  {revealed ? t('隐藏明文 · {seconds} 秒', { seconds: revealSeconds }) : t('查看明文')}
+                </button>
               )}
+            </div>
 
-              <div className="vault-fields-list">
-                {draft.rows.map((row) => {
-                  const sensitive = isSensitiveFieldKind(row.kind);
-                  const isPlainShown = Boolean(showInputPlain[row.key]);
-                  const revealedValue = revealed?.[row.key];
-                  const isPrivateKeyToken = row.key === 'privateKey' && Boolean(draft.importTokens.privateKey);
-                  const fieldLabel = row.label ? t(row.label) : row.key;
-                  const placeholder = row.existingPreview
-                    ? t('留空则保持不变')
-                    : row.placeholder || (sensitive ? '' : undefined);
+            <div className="vault-group">
+              {draft.rows.map((row) => {
+                const sensitive = isSensitiveFieldKind(row.kind);
+                const isPlainShown = Boolean(showInputPlain[row.key]);
+                const revealedValue = revealed?.[row.key];
+                const isPrivateKeyToken = row.key === 'privateKey' && Boolean(draft.importTokens.privateKey);
+                const fieldLabel = row.label ? t(row.label) : row.key;
+                const placeholder = row.existingPreview
+                  ? t('{preview} · 留空不变', { preview: row.existingPreview })
+                  : row.placeholder;
 
-                  return (
-                    <div className="vault-field-item" key={row.key}>
-                      <div className="vault-field-meta">
-                        <label htmlFor={`vault-field-${row.key}`}>
-                          <strong>{fieldLabel}</strong>
-                          <code>{row.key}</code>
-                        </label>
-                        <div className="vault-field-badges">
-                          {row.existingPreview && (
-                            <span className="vault-preview-pill" title={t('当前已保存值的安全掩码预览')}>
-                              {row.existingPreview}
-                            </span>
-                          )}
-                          {(hasExisting || row.isCustom) && (
-                            <button
-                              type="button"
-                              className="text-button danger-text"
-                              disabled={busy}
-                              onClick={() => removeFieldRow(row.key)}
-                            >
-                              {t('移除')}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {row.kind === 'multiline_key' ? (
-                        <textarea
-                          id={`vault-field-${row.key}`}
-                          rows={3}
-                          spellCheck={false}
-                          autoComplete="off"
-                          disabled={busy || isPrivateKeyToken}
-                          placeholder={
-                            isPrivateKeyToken
-                              ? t('已从本地文件导入，保存时直接加密写入')
-                              : placeholder || ['-----BEGIN', 'OPENSSH', 'PRIVATE', 'KEY-----'].join(' ')
-                          }
-                          value={draft.values[row.key] || ''}
-                          onChange={(event) => {
-                            const nextVal = event.target.value;
-                            setDraft((prev) => {
-                              const nextTokens = { ...prev.importTokens };
-                              delete nextTokens[row.key];
-                              return {
-                                ...prev,
-                                values: { ...prev.values, [row.key]: nextVal },
-                                deletedKeys:
-                                  nextVal.length > 0 ? prev.deletedKeys.filter((k) => k !== row.key) : prev.deletedKeys,
-                                importTokens: nextTokens,
-                                sshImport: row.key === 'privateKey' ? undefined : prev.sshImport,
-                              };
-                            });
-                          }}
-                        />
-                      ) : (
-                        <div className="vault-input-wrap">
+                return (
+                  <div className={`vault-row ${row.kind === 'multiline_key' ? 'is-tall' : ''}`} key={row.key}>
+                    <label htmlFor={`vault-field-${row.key}`} title={row.key}>
+                      {fieldLabel}
+                    </label>
+                    <div className="vault-row-control">
+                      <div className="vault-row-input">
+                        {row.kind === 'multiline_key' ? (
+                          <textarea
+                            id={`vault-field-${row.key}`}
+                            className="is-code"
+                            rows={3}
+                            spellCheck={false}
+                            autoComplete="off"
+                            disabled={busy || isPrivateKeyToken}
+                            placeholder={
+                              isPrivateKeyToken
+                                ? t('已从本地文件导入，保存时直接加密写入')
+                                : placeholder || ['-----BEGIN', 'OPENSSH', 'PRIVATE', 'KEY-----'].join(' ')
+                            }
+                            value={draft.values[row.key] || ''}
+                            onChange={(event) => {
+                              const nextVal = event.target.value;
+                              setDraft((prev) => {
+                                const nextTokens = { ...prev.importTokens };
+                                delete nextTokens[row.key];
+                                return {
+                                  ...prev,
+                                  values: { ...prev.values, [row.key]: nextVal },
+                                  deletedKeys:
+                                    nextVal.length > 0
+                                      ? prev.deletedKeys.filter((k) => k !== row.key)
+                                      : prev.deletedKeys,
+                                  importTokens: nextTokens,
+                                  sshImport: row.key === 'privateKey' ? undefined : prev.sshImport,
+                                };
+                              });
+                            }}
+                          />
+                        ) : (
                           <input
                             id={`vault-field-${row.key}`}
                             type={sensitive && !isPlainShown ? 'password' : 'text'}
@@ -760,23 +734,56 @@ function VaultItemDialog({
                               }));
                             }}
                           />
-                          {sensitive && (
-                            <button
-                              type="button"
-                              className="icon-button vault-eye-button"
-                              aria-label={isPlainShown ? t('隐藏输入') : t('显示输入')}
-                              title={isPlainShown ? t('隐藏输入') : t('显示输入')}
-                              onClick={() => setShowInputPlain((prev) => ({ ...prev, [row.key]: !prev[row.key] }))}
-                            >
-                              <Icon name={isPlainShown ? 'eyeOff' : 'eye'} size={15} />
-                            </button>
-                          )}
+                        )}
+                        {sensitive && row.kind !== 'multiline_key' && (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={isPlainShown ? t('隐藏输入') : t('显示输入')}
+                            title={isPlainShown ? t('隐藏输入') : t('显示输入')}
+                            onClick={() => setShowInputPlain((prev) => ({ ...prev, [row.key]: !prev[row.key] }))}
+                          >
+                            <Icon name={isPlainShown ? 'eyeOff' : 'eye'} size={15} />
+                          </button>
+                        )}
+                        {(row.existingPreview || row.isCustom) && (
+                          <button
+                            type="button"
+                            className="icon-button is-danger"
+                            aria-label={t('移除字段 {name}', { name: fieldLabel })}
+                            title={t('移除字段 {name}', { name: fieldLabel })}
+                            disabled={busy}
+                            onClick={() => removeFieldRow(row.key)}
+                          >
+                            <Icon name="trash" size={15} />
+                          </button>
+                        )}
+                      </div>
+                      {row.key === 'privateKey' && draft.sshImport && (
+                        <div className="vault-row-note">
+                          <span>
+                            {draft.sshImport.fileName} · {draft.sshImport.preview}
+                            {draft.sshImport.encrypted ? ` · ${t('受口令保护')}` : ''}
+                          </span>
+                          <button
+                            type="button"
+                            className="text-button"
+                            disabled={busy}
+                            onClick={() =>
+                              setDraft((prev) => {
+                                const nextTokens = { ...prev.importTokens };
+                                delete nextTokens.privateKey;
+                                return { ...prev, importTokens: nextTokens, sshImport: undefined };
+                              })
+                            }
+                          >
+                            {t('清除')}
+                          </button>
                         </div>
                       )}
-
                       {revealedValue !== undefined && (
-                        <div className="vault-revealed-box">
-                          <code className="vault-revealed-value">{revealedValue}</code>
+                        <div className="vault-row-note is-plain">
+                          <code>{revealedValue}</code>
                           <button
                             type="button"
                             className="text-button"
@@ -789,14 +796,16 @@ function VaultItemDialog({
                         </div>
                       )}
                     </div>
-                  );
-                })}
-              </div>
-
+                  </div>
+                );
+              })}
               {addingCustom ? (
-                <div className="vault-custom-builder">
+                <div className="vault-custom">
                   <input
                     type="text"
+                    className="is-code"
+                    autoFocus
+                    aria-label={t('字段键名（如 token）')}
                     placeholder={t('字段键名（如 token）')}
                     value={customKey}
                     spellCheck={false}
@@ -818,6 +827,7 @@ function VaultItemDialog({
                   </Select>
                   <input
                     type={isSensitiveFieldKind(customKind) ? 'password' : 'text'}
+                    aria-label={t('字段值')}
                     placeholder={t('字段值')}
                     autoComplete="off"
                     value={customValue}
@@ -843,200 +853,153 @@ function VaultItemDialog({
                   </div>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  className="text-button vault-add-field-btn"
-                  disabled={busy}
-                  onClick={() => setAddingCustom(true)}
-                >
-                  <Icon name="plus" size={14} />
+                <button type="button" className="vault-add-row" disabled={busy} onClick={() => setAddingCustom(true)}>
+                  <Icon name="plus" size={15} />
                   {t('添加自定义字段')}
                 </button>
               )}
             </div>
 
-            <div className="vault-subsection">
-              <div className="vault-subsection-head">
-                <h3>{t('访问授权与适用范围')}</h3>
-              </div>
+            <div className="vault-group-head">
+              <h3>{t('访问授权与适用范围')}</h3>
+            </div>
 
-              <div className="vault-config-card">
-                <label className="vault-config-row">
-                  <div className="settings-row-copy">
-                    <span>{t('使用授权策略')}</span>
-                    <small>
-                      {isCard ? t('支付卡强制每次使用前由人类确认') : t('控制 Bot 在工具中引用此条目时是否需要你确认')}
-                    </small>
-                  </div>
+            <div className="vault-group">
+              <div className="vault-row is-setting">
+                <span>{t('使用授权策略')}</span>
+                <Select
+                  aria-label={t('使用授权策略')}
+                  value={isCard ? 'always-ask' : draft.policy}
+                  disabled={busy || isCard}
+                  title={isCard ? t('支付卡强制每次使用前由人类确认') : undefined}
+                  onChange={(event) => setDraft({ ...draft, policy: event.target.value as VaultAccessPolicy })}
+                >
+                  {VAULT_ACCESS_POLICIES.map((policy) => (
+                    <option key={policy} value={policy}>
+                      {t(VAULT_POLICY_LABELS[policy])}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="vault-row is-setting">
+                <span>{t('允许在定时自动化中使用')}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label={t('允许在定时自动化中使用')}
+                  aria-checked={!isCard && draft.allowInAutomation}
+                  className={!isCard && draft.allowInAutomation ? 'learning-switch enabled' : 'learning-switch'}
+                  disabled={busy || isCard}
+                  title={isCard ? t('支付卡禁止在无人值守的定时自动化中使用') : undefined}
+                  onClick={() => !isCard && setDraft({ ...draft, allowInAutomation: !draft.allowInAutomation })}
+                >
+                  <i />
+                </button>
+              </div>
+              <div className="vault-row is-setting">
+                <span>{t('所有 Bot 都可以用')}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label={t('所有 Bot 都可以用')}
+                  aria-checked={!draft.botIds}
+                  className={draft.botIds ? 'learning-switch' : 'learning-switch enabled'}
+                  disabled={busy}
+                  onClick={() => setDraft({ ...draft, botIds: draft.botIds ? undefined : bots.map((b) => b.id) })}
+                >
+                  <i />
+                </button>
+              </div>
+              {draft.botIds && (
+                <div className="vault-bots">
+                  {bots.map((bot) => (
+                    <label key={bot.id}>
+                      <input
+                        type="checkbox"
+                        checked={draft.botIds!.includes(bot.id)}
+                        disabled={busy}
+                        onChange={(event) =>
+                          setDraft({
+                            ...draft,
+                            botIds: event.target.checked
+                              ? [...draft.botIds!, bot.id]
+                              : draft.botIds!.filter((id) => id !== bot.id),
+                          })
+                        }
+                      />
+                      <Avatar bot={bot} size={22} />
+                      <span>{bot.name}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {draft.bindings.map((binding, index) => (
+                <div className="vault-binding" key={index}>
                   <Select
-                    aria-label={t('使用授权策略')}
-                    value={isCard ? 'always-ask' : draft.policy}
-                    disabled={busy || isCard}
-                    onChange={(event) => setDraft({ ...draft, policy: event.target.value as VaultAccessPolicy })}
+                    aria-label={t('绑定类型')}
+                    value={binding.kind}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        bindings: draft.bindings.map((item, i) =>
+                          i === index ? { ...item, kind: event.target.value as VaultBinding['kind'] } : item,
+                        ),
+                      })
+                    }
                   >
-                    {VAULT_ACCESS_POLICIES.map((policy) => (
-                      <option key={policy} value={policy}>
-                        {t(VAULT_POLICY_LABELS[policy])}
+                    {BINDING_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {t(VAULT_BINDING_LABELS[kind])}
                       </option>
                     ))}
                   </Select>
-                </label>
-
-                <div className="vault-bindings-block">
-                  <div className="vault-bindings-head">
-                    <span>{t('绑定网站、主机、应用或 MCP')}</span>
-                    <button
-                      type="button"
-                      className="text-button"
-                      disabled={busy}
-                      onClick={() =>
-                        setDraft({ ...draft, bindings: [...draft.bindings, { kind: 'domain', value: '' }] })
-                      }
-                    >
-                      <Icon name="plus" size={13} />
-                      {t('添加绑定')}
-                    </button>
-                  </div>
-                  {draft.bindings.length > 0 && (
-                    <div className="vault-bindings-list">
-                      {draft.bindings.map((binding, index) => (
-                        <div className="vault-binding-row" key={index}>
-                          <Select
-                            aria-label={t('绑定类型')}
-                            value={binding.kind}
-                            disabled={busy}
-                            onChange={(event) =>
-                              setDraft({
-                                ...draft,
-                                bindings: draft.bindings.map((item, i) =>
-                                  i === index ? { ...item, kind: event.target.value as VaultBinding['kind'] } : item,
-                                ),
-                              })
-                            }
-                          >
-                            {BINDING_KINDS.map((kind) => (
-                              <option key={kind} value={kind}>
-                                {t(VAULT_BINDING_LABELS[kind])}
-                              </option>
-                            ))}
-                          </Select>
-                          <input
-                            type="text"
-                            maxLength={200}
-                            disabled={busy}
-                            placeholder={
-                              binding.kind === 'domain'
-                                ? 'github.com'
-                                : binding.kind === 'host'
-                                  ? 'prod.example.com'
-                                  : binding.kind === 'app'
-                                    ? 'Google Chrome'
-                                    : 'github'
-                            }
-                            value={binding.value}
-                            onChange={(event) =>
-                              setDraft({
-                                ...draft,
-                                bindings: draft.bindings.map((item, i) =>
-                                  i === index ? { ...item, value: event.target.value } : item,
-                                ),
-                              })
-                            }
-                          />
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label={t('移除绑定')}
-                            disabled={busy}
-                            onClick={() =>
-                              setDraft({
-                                ...draft,
-                                bindings: draft.bindings.filter((_, i) => i !== index),
-                              })
-                            }
-                          >
-                            <Icon name="close" size={14} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="vault-config-row">
-                  <div className="settings-row-copy">
-                    <span>{t('所有 Bot 都可以用')}</span>
-                    <small>{t('关闭后可指定仅部分 Bot 有权调用此条目')}</small>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label={t('所有 Bot 都可以用')}
-                    aria-checked={!draft.botIds}
-                    className={draft.botIds ? 'learning-switch' : 'learning-switch enabled'}
+                  <input
+                    type="text"
+                    aria-label={t(VAULT_BINDING_LABELS[binding.kind])}
+                    maxLength={200}
                     disabled={busy}
-                    onClick={() => setDraft({ ...draft, botIds: draft.botIds ? undefined : bots.map((b) => b.id) })}
-                  >
-                    <i />
-                  </button>
-                </div>
-
-                {draft.botIds && (
-                  <div className="vault-bots-grid">
-                    {bots.map((bot) => (
-                      <label className="vault-bot-option" key={bot.id}>
-                        <input
-                          type="checkbox"
-                          checked={draft.botIds!.includes(bot.id)}
-                          disabled={busy}
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              botIds: event.target.checked
-                                ? [...draft.botIds!, bot.id]
-                                : draft.botIds!.filter((id) => id !== bot.id),
-                            })
-                          }
-                        />
-                        <Avatar bot={bot} size={20} />
-                        <span>{bot.name}</span>
-                      </label>
-                    ))}
-                  </div>
-                )}
-
-                <div className="vault-config-row">
-                  <div className="settings-row-copy">
-                    <span>{t('允许在定时自动化中使用')}</span>
-                    <small>
-                      {isCard
-                        ? t('支付卡禁止在无人值守的定时自动化中使用')
-                        : t('开启后，定时任务在后台可不经弹窗直接盲注此条目')}
-                    </small>
-                  </div>
+                    placeholder={BINDING_EXAMPLES[binding.kind]}
+                    value={binding.value}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        bindings: draft.bindings.map((item, i) =>
+                          i === index ? { ...item, value: event.target.value } : item,
+                        ),
+                      })
+                    }
+                  />
                   <button
                     type="button"
-                    role="switch"
-                    aria-label={t('允许在定时自动化中使用')}
-                    aria-checked={!isCard && draft.allowInAutomation}
-                    className={!isCard && draft.allowInAutomation ? 'learning-switch enabled' : 'learning-switch'}
-                    disabled={busy || isCard}
-                    onClick={() => !isCard && setDraft({ ...draft, allowInAutomation: !draft.allowInAutomation })}
+                    className="icon-button is-danger"
+                    aria-label={t('移除绑定')}
+                    title={t('移除绑定')}
+                    disabled={busy}
+                    onClick={() => setDraft({ ...draft, bindings: draft.bindings.filter((_, i) => i !== index) })}
                   >
-                    <i />
+                    <Icon name="trash" size={15} />
                   </button>
                 </div>
-              </div>
+              ))}
+              <button
+                type="button"
+                className="vault-add-row"
+                disabled={busy}
+                onClick={() => setDraft({ ...draft, bindings: [...draft.bindings, { kind: 'domain', value: '' }] })}
+              >
+                <Icon name="plus" size={15} />
+                {t('绑定网站、主机、应用或 MCP')}
+              </button>
             </div>
           </div>
 
-          {error && (
-            <p className="vault-error" role="alert">
-              {error}
-            </p>
-          )}
-
-          <footer className="vault-modal-footer">
+          <footer>
+            {error && (
+              <p className="vault-error" role="alert">
+                {error}
+              </p>
+            )}
             <button type="button" className="secondary-button" disabled={busy} onClick={clearSensitiveAndClose}>
               {t('取消')}
             </button>
@@ -1050,6 +1013,126 @@ function VaultItemDialog({
   );
 }
 
+/** One item: a line that says what it is, and under it, when opened, its fields and where it may be used. */
+function VaultItemRow({
+  item,
+  scope,
+  busy,
+  copiedRef,
+  onCopy,
+  onEdit,
+  onDelete,
+}: {
+  item: VaultItemMeta;
+  scope: string;
+  busy: boolean;
+  copiedRef: string;
+  onCopy: (reference: string) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const { t, language } = useI18n();
+  const [open, setOpen] = useState(false),
+    [confirming, setConfirming] = useState(false);
+  const fold = useCollapse(open);
+  const summary =
+    item.notes || item.bindings.map((binding) => binding.value).join('、') || item.fields[0]?.preview || item.slug;
+  return (
+    <article className={`vault-item ${open ? 'is-open' : ''}`}>
+      <button type="button" className="vault-item-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <VaultGlyph category={item.category} />
+        <span className="vault-item-copy">
+          <strong>{item.title}</strong>
+          <small>{summary}</small>
+        </span>
+        {item.unreadable && <span className="settings-badge is-danger">{t('无法解密')}</span>}
+        {item.allowInAutomation && (
+          <span className="vault-item-flag" title={t('允许自动化')}>
+            <Icon name="clock" size={14} />
+          </span>
+        )}
+        <span className="settings-badge">{t(VAULT_POLICY_LABELS[item.policy])}</span>
+        <Icon name="chevron" size={15} />
+      </button>
+      {fold.mounted && (
+        <div className="ui-collapse" data-closing={fold.closing || undefined}>
+          <div>
+            <div className="vault-item-body">
+              {item.fields.length > 0 && (
+                <ul className="vault-fields">
+                  {item.fields.map((field) => {
+                    const reference = `{{vault:${item.slug}.${field.key}}}`,
+                      label = field.label || FIELD_LABEL_BY_KEY[field.key];
+                    return (
+                      <li key={field.key}>
+                        <span title={field.key}>{label ? t(label) : field.key}</span>
+                        <code>{field.preview}</code>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          title={t('复制引用 {ref}', { ref: reference })}
+                          aria-label={t('复制引用 {ref}', { ref: reference })}
+                          onClick={() => onCopy(reference)}
+                        >
+                          <Icon
+                            key={String(copiedRef === reference)}
+                            name={copiedRef === reference ? 'check' : 'copy'}
+                            size={14}
+                          />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <dl className="vault-facts">
+                <div>
+                  <dt>{t('引用名')}</dt>
+                  <dd>
+                    <code>{item.slug}</code>
+                  </dd>
+                </div>
+                {item.bindings.length > 0 && (
+                  <div>
+                    <dt>{t('绑定')}</dt>
+                    <dd>{item.bindings.map((binding) => binding.value).join('、')}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>{t('可用范围')}</dt>
+                  <dd>{scope}</dd>
+                </div>
+                <div>
+                  <dt>{t('上次使用')}</dt>
+                  <dd>
+                    {item.lastUsedAt
+                      ? new Date(item.lastUsedAt).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })
+                      : t('尚未使用')}
+                  </dd>
+                </div>
+              </dl>
+              <div className="vault-item-actions">
+                <button
+                  type="button"
+                  className="secondary-button danger-text"
+                  disabled={busy}
+                  onBlur={() => setConfirming(false)}
+                  onClick={() => (confirming ? onDelete() : setConfirming(true))}
+                >
+                  {confirming ? t('确认删除') : t('删除')}
+                </button>
+                <button type="button" className="secondary-button" disabled={busy} onClick={onEdit}>
+                  {t('编辑')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
+
 /** Settings → 保险库: manage credentials & personal info with zero-exposure blind injection. */
 export function VaultSettings({ bots, onNotify }: { bots: Bot[]; onNotify: (message: string) => void }) {
   const { t, language } = useI18n();
@@ -1058,7 +1141,6 @@ export function VaultSettings({ bots, onNotify }: { bots: Bot[]; onNotify: (mess
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | VaultCategory>('all');
   const [editor, setEditor] = useState<EditorState | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState('');
   const [copiedRef, setCopiedRef] = useState('');
   const [auditOpen, setAuditOpen] = useState(false);
   const [audit, setAudit] = useState<VaultAuditEntry[]>([]);
@@ -1131,14 +1213,9 @@ export function VaultSettings({ bots, onNotify }: { bots: Bot[]; onNotify: (mess
   };
 
   const deleteItem = async (id: string) => {
-    if (confirmDeleteId !== id) {
-      setConfirmDeleteId(id);
-      return;
-    }
     setBusy(true);
     try {
       await window.aelion.vaultDelete(id);
-      setConfirmDeleteId('');
       onNotify(t('已删除'));
       await loadOverview();
       if (auditOpen) await loadAudit();
@@ -1151,35 +1228,21 @@ export function VaultSettings({ bots, onNotify }: { bots: Bot[]; onNotify: (mess
 
   const available = overview?.available ?? true;
   const items = overview?.items || [];
+  const list = useRef<HTMLDivElement>(null);
+  useListMotion(list, filteredItems.map((item) => item.id).join());
 
   return (
     <>
-      <SettingsSection
-        title={t('保险库')}
-        aside={items.length > 0 ? <small>{t('{count} 条', { count: items.length })}</small> : undefined}
-      >
-        <p className="vault-intro">
-          {t('加密保存账号密码、个人资料、支付卡与密钥；所有 Bot 默认可调用，但全程看不到明文。')}
-        </p>
+      {overview && !overview.available && (
+        <div className="computer-notice vault-unavailable" role="alert">
+          <Icon name="alert" size={16} />
+          <span>{t('系统加密存储不可用，当前无法保存或解密保险库条目。请检查系统钥匙串或凭据服务设置。')}</span>
+        </div>
+      )}
 
-        {overview && !overview.available && (
-          <div className="computer-notice vault-unavailable" role="alert">
-            <Icon name="alert" size={16} />
-            <span>{t('系统加密存储不可用，当前无法保存或解密保险库条目。请检查系统钥匙串或凭据服务设置。')}</span>
-          </div>
-        )}
-
-        <div className="vault-toolbar">
-          <div className="vault-search">
-            <Icon name="search" size={16} />
-            <input
-              type="search"
-              aria-label={t('搜索保险库')}
-              placeholder={t('搜索标题、别名、域名或字段')}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </div>
+      <div className="settings-section">
+        <div className="settings-toolbar">
+          <SettingsSearch label={t('搜索标题、别名、域名或字段')} value={query} onChange={setQuery} />
           <button
             type="button"
             className="primary-button"
@@ -1191,132 +1254,47 @@ export function VaultSettings({ bots, onNotify }: { bots: Bot[]; onNotify: (mess
           </button>
         </div>
 
-        <div className="vault-categories" role="group" aria-label={t('按分类筛选')}>
-          <button
-            type="button"
-            className="vault-category-pill"
-            aria-pressed={categoryFilter === 'all'}
-            onClick={() => setCategoryFilter('all')}
-          >
-            {t('全部')}
-            {items.length > 0 && <span>{items.length}</span>}
-          </button>
-          {VAULT_CATEGORIES.map((category) => {
-            const count = items.filter((item) => item.category === category).length;
-            return (
-              <button
-                key={category}
-                type="button"
-                className="vault-category-pill"
-                aria-pressed={categoryFilter === category}
-                onClick={() => setCategoryFilter(category)}
-              >
-                {t(VAULT_CATEGORY_LABELS[category])}
-                {count > 0 && <span>{count}</span>}
-              </button>
-            );
-          })}
-        </div>
+        {items.length > 0 && (
+          <div className="settings-filters" role="group" aria-label={t('按分类筛选')}>
+            {(['all', ...VAULT_CATEGORIES] as const).map((category) => {
+              const count =
+                category === 'all' ? items.length : items.filter((item) => item.category === category).length;
+              if (!count && category !== categoryFilter) return null;
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  aria-pressed={categoryFilter === category}
+                  onClick={() => setCategoryFilter(category)}
+                >
+                  {category === 'all' ? t('全部') : t(VAULT_CATEGORY_LABELS[category])}
+                  <small>{count}</small>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {loading ? (
           <p className="settings-note" role="status">
             {t('加载中…')}
           </p>
         ) : filteredItems.length > 0 ? (
-          <div className="vault-item-list">
-            {filteredItems.map((item) => {
-              const scopeLabel = !item.botIds?.length
-                ? t('所有 Bot')
-                : item.botIds.map((id) => botsById.get(id)?.name || id).join('、');
-              const slugExample = `{{vault:${item.slug}.*}}`;
-              return (
-                <article className="settings-card vault-item-card" key={item.id}>
-                  <div className="vault-item-head">
-                    <div className="vault-item-title-row">
-                      <Icon name="lock" size={15} />
-                      <strong>{item.title}</strong>
-                      <span className="vault-badge">{t(VAULT_CATEGORY_LABELS[item.category])}</span>
-                      <span className="vault-badge is-policy">{t(VAULT_POLICY_LABELS[item.policy])}</span>
-                      {item.allowInAutomation && <span className="vault-badge">{t('允许自动化')}</span>}
-                      {item.unreadable && <span className="vault-badge is-warn">{t('无法解密')}</span>}
-                    </div>
-                    <div className="vault-item-actions">
-                      <button
-                        type="button"
-                        className="text-button"
-                        disabled={busy}
-                        onClick={() => setEditor(createEditorState(item))}
-                      >
-                        {t('编辑')}
-                      </button>
-                      <button
-                        type="button"
-                        className={confirmDeleteId === item.id ? 'text-button danger-text' : 'text-button'}
-                        disabled={busy}
-                        onBlur={() => setConfirmDeleteId((cur) => (cur === item.id ? '' : cur))}
-                        onClick={() => void deleteItem(item.id)}
-                      >
-                        {confirmDeleteId === item.id ? t('确认删除') : t('删除')}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="vault-item-ref-row">
-                    <code className="vault-slug-code">{slugExample}</code>
-                    {item.notes && <span className="vault-item-notes">{item.notes}</span>}
-                  </div>
-
-                  {item.bindings.length > 0 && (
-                    <div className="vault-item-tags">
-                      {item.bindings.map((binding, index) => (
-                        <span className="vault-tag" key={`${binding.kind}-${binding.value}-${index}`}>
-                          {t(VAULT_BINDING_LABELS[binding.kind])}: {binding.value}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {item.fields.length > 0 && (
-                    <div className="vault-item-fields">
-                      {item.fields.map((field) => {
-                        const refText = `{{vault:${item.slug}.${field.key}}}`;
-                        const labelText = field.label || FIELD_LABEL_BY_KEY[field.key];
-                        return (
-                          <div className="vault-item-field-row" key={field.key}>
-                            <span className="vault-field-name">
-                              {labelText ? t(labelText) : field.key}
-                              <small>{field.key}</small>
-                              {field.derived && <em className="vault-derived-tag">{t('动态')}</em>}
-                            </span>
-                            <code className="vault-field-preview">{field.preview}</code>
-                            <button
-                              type="button"
-                              className="text-button vault-copy-ref"
-                              title={t('复制引用 {ref}', { ref: refText })}
-                              onClick={() => copyReference(refText)}
-                            >
-                              {copiedRef === refText ? t('已复制') : t('复制引用')}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <footer className="vault-item-foot">
-                    <span>
-                      {t('可用范围：')}
-                      {scopeLabel}
-                    </span>
-                    <span>
-                      {item.lastUsedAt
-                        ? t('上次使用：{time}', { time: new Date(item.lastUsedAt).toLocaleString(language) })
-                        : t('尚未使用')}
-                    </span>
-                  </footer>
-                </article>
-              );
-            })}
+          <div className="settings-card vault-list" ref={list}>
+            {filteredItems.map((item) => (
+              <VaultItemRow
+                key={item.id}
+                item={item}
+                scope={
+                  item.botIds?.length ? item.botIds.map((id) => botsById.get(id)?.name || id).join('、') : t('所有 Bot')
+                }
+                busy={busy}
+                copiedRef={copiedRef}
+                onCopy={copyReference}
+                onEdit={() => setEditor(createEditorState(item))}
+                onDelete={() => void deleteItem(item.id)}
+              />
+            ))}
           </div>
         ) : (
           <SettingsEmpty
@@ -1324,66 +1302,53 @@ export function VaultSettings({ bots, onNotify }: { bots: Bot[]; onNotify: (mess
             title={query.trim() || categoryFilter !== 'all' ? t('没有匹配的保险库条目') : t('保险库还是空的')}
           />
         )}
-      </SettingsSection>
+      </div>
 
       <details
-        className="vault-audit-disclosure"
+        className="settings-card vault-audit"
         onToggle={(event) => {
           const open = event.currentTarget.open;
           setAuditOpen(open);
           if (open) void loadAudit();
         }}
       >
-        <summary>
-          <span>{t('使用记录')}</span>
-          {auditOpen && (
-            <button
-              type="button"
-              className="text-button"
-              onClick={(event) => {
-                event.preventDefault();
-                void loadAudit();
-              }}
-            >
-              {t('刷新')}
-            </button>
-          )}
-        </summary>
-        <div className="settings-card vault-audit-card">
-          {auditLoading && !audit.length ? (
-            <p className="settings-note" role="status">
-              {t('加载中…')}
-            </p>
-          ) : audit.length > 0 ? (
-            <ul className="vault-audit-list">
-              {audit.map((entry) => {
-                const botName = entry.botId ? botsById.get(entry.botId)?.name || entry.botId : undefined;
-                return (
-                  <li className="vault-audit-row" key={entry.id}>
-                    <div className="vault-audit-main">
-                      <span className={`vault-audit-action is-${entry.action}`}>
-                        {t(AUDIT_ACTION_LABELS[entry.action])}
-                      </span>
-                      <strong>{entry.itemTitle}</strong>
-                      {entry.fields.length > 0 && <code className="vault-audit-fields">{entry.fields.join(', ')}</code>}
-                      {entry.decision && (
-                        <span className="vault-badge">{t(AUDIT_DECISION_LABELS[entry.decision])}</span>
-                      )}
-                    </div>
-                    <div className="vault-audit-meta">
-                      <span>{new Date(entry.time).toLocaleString(language)}</span>
-                      {botName && <span>{botName}</span>}
-                      {entry.sink && <span>{t(VAULT_SINK_LABELS[entry.sink])}</span>}
-                      {entry.target && <code title={entry.target}>{entry.target}</code>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="settings-note">{t('暂无使用记录')}</p>
-          )}
-        </div>
+        <summary>{t('使用记录')}</summary>
+        {auditLoading && !audit.length ? (
+          <p className="vault-audit-state" role="status">
+            {t('加载中…')}
+          </p>
+        ) : audit.length > 0 ? (
+          <ul>
+            {audit.map((entry) => {
+              const botName = entry.botId ? botsById.get(entry.botId)?.name || entry.botId : undefined;
+              const facts = [
+                botName,
+                entry.sink && t(VAULT_SINK_LABELS[entry.sink]),
+                entry.decision && t(AUDIT_DECISION_LABELS[entry.decision]),
+                entry.target,
+                entry.fields.join(', '),
+              ].filter(Boolean);
+              return (
+                <li key={entry.id}>
+                  <span
+                    className={`settings-badge ${entry.action === 'denied' ? 'is-danger' : entry.action === 'reveal' ? 'is-accent' : ''}`}
+                  >
+                    {t(AUDIT_ACTION_LABELS[entry.action])}
+                  </span>
+                  <div>
+                    <strong>{entry.itemTitle}</strong>
+                    {facts.length > 0 && <small title={facts.join(' · ')}>{facts.join(' · ')}</small>}
+                  </div>
+                  <time>
+                    {new Date(entry.time).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })}
+                  </time>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="vault-audit-state">{t('暂无使用记录')}</p>
+        )}
       </details>
 
       {createPortal(

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { useSettled } from '../ui/motion';
 import { readScrollAnchor, restoreScrollAnchor, type ScrollAnchor } from './scroll-anchor';
 import type { GroupSummary } from '../../shared/types/group-types';
 import type { ChatMessage } from '../../shared/types/core';
@@ -92,6 +93,7 @@ export function useMessageFollow(input: {
       window.removeEventListener('resize', onResize);
     };
   }, [botId, group?.id]);
+  useSettled(messagesPane, group ? undefined : botId);
   /** Keeps a pinned view at the end as live replies grow; called by the component that shows them. */
   const followLive = () => {
     if (!group && follow.current) stickToBottom();
