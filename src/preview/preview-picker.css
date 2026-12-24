@@ -9,13 +9,13 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: #4e5b6a;
+  color: var(--text-secondary);
   font: var(--weight-body) 12px/1.5 var(--font-ui);
   text-align: left;
 }
 .preview-picker:hover,
 .preview-picker.is-open {
-  background: #edf1f6;
+  background: var(--surface-hover);
 }
 .preview-picker-label {
   display: flex;
@@ -29,7 +29,7 @@
 }
 .preview-picker > svg {
   flex-shrink: 0;
-  color: #96a1ad;
+  color: var(--text-muted);
 }
 .preview-picker:focus-visible {
   outline: 2px solid var(--ctl-accent-ring);
@@ -42,12 +42,11 @@
   max-width: calc(100vw - 16px);
   max-height: min(340px, 65vh);
   padding: 5px;
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: var(--radius-md);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface-float);
   box-shadow: var(--elev-2);
-  color: #4e5c6d;
-  color-scheme: light;
+  color: var(--text-ink);
   overflow: auto;
   scrollbar-width: thin;
   font: var(--weight-body) 12px/1.5 var(--font-ui);
@@ -57,12 +56,12 @@
   align-items: center;
   gap: 9px;
   width: 100%;
-  min-height: 34px;
-  padding: 7px 9px;
+  min-height: 32px;
+  padding: 4px 10px;
   background: transparent;
   color: inherit;
   border: 0;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
   text-align: left;
 }
 .preview-picker-popover button > span {
@@ -74,12 +73,11 @@
 }
 .preview-picker-popover button:hover,
 .preview-picker-popover button:focus-visible {
-  background: #f1f4f8;
+  background: var(--surface-hover);
   outline: none;
 }
 .preview-picker-popover [aria-selected='true'] {
-  background: #edf2f8;
-  color: #405a7a;
+  background: var(--surface-selected);
 }
 .preview-picker-popover button:disabled {
   opacity: 0.45;

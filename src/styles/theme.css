@@ -85,21 +85,6 @@
 :root[data-theme='dark'] :is(.appearance-themes, .appearance-canvases) > button[aria-pressed='true'] {
   color: var(--text-ink);
 }
-/* Keep the preview's document paper and syntax viewer independent of the UI theme. */
-:root .fp-layer {
-  color-scheme: dark;
-}
-/* The preview shell (toolbar, stage, dialogs) follows the app theme; document surfaces below stay independent. */
-:root .fp-layer.is-immersive {
-  color-scheme: light;
-}
-:root[data-theme='dark'] .fp-layer.is-immersive {
-  color-scheme: dark;
-}
-:root :is(.fp-paper, .fp-csv) {
-  color-scheme: light;
-}
-
 /* Native window zoom can make a desktop viewport narrow. Keep chat and settings usable. */
 @media (max-width: 900px) {
   .app-shell {

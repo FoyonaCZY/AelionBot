@@ -7,6 +7,7 @@ import { ChatSearch } from '../chat/ChatSearch';
 import { PinnedWidgetsToggle } from '../chat/PinnedWidgetsToggle';
 import { ComputerCardToggle } from '../computer/ComputerCardToggle';
 import { TerminalToggle } from '../terminal/TerminalToggle';
+import { PreviewReopen } from '../preview/PreviewReopen';
 import { useI18n } from '../i18n';
 import type { BotConversationData } from './bot-conversation';
 
@@ -72,6 +73,7 @@ export function ConversationHeader({
           scope={{ kind: 'bot', id: bot.id, ...(session ? { sessionId: session.id } : {}) }}
           widgets={pinnedWidgets}
         />
+        <PreviewReopen />
         <ComputerCardToggle />
       </div>
     </header>

@@ -1,6 +1,6 @@
 import { observePreviewModal, previewBlockedByModal } from './preview-modal';
 import { WebElementInspector } from './WebElementInspector';
-import { usePreviewRuntime } from './preview-runtime';
+import { usePreviewFind, usePreviewRuntime } from './preview-runtime';
 import type { EditorCommand, PreviewEditorState } from '../../shared/types/preview-editor-types';
 import type { PreviewItem } from './FilePreviewContext';
 import type { EditableText } from '../../shared/chat/editable-text';
@@ -9,7 +9,7 @@ import { PreviewMenuTransition, previewSurfacePaint } from './preview-menu-trans
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PreviewIcon } from './PreviewIcon';
 import { PreviewToolbar } from './PreviewToolbar';
-import { PreviewPicker } from './PreviewPicker';
+import { ZoomControl } from './ZoomControl';
 import { feedbackWebUrl, type WebPreviewSource, type WebPreviewState } from '../../shared/preview/web-preview';
 import { useI18n } from '../i18n';
 import './web-preview.css';
@@ -31,6 +31,13 @@ const deviceStyle = (preset: PreviewDevicePreset) =>
     '--devices-h-num': Math.max(preset.primary.height, preset.mirror?.height || 0) + 38,
   }) as React.CSSProperties;
 
+/** The widths a page can be looked at in, in its own CSS pixels. A wider one than the panel is scaled to fit. */
+const WIDTHS = [
+  { id: 'fit', label: '自适应宽度', icon: 'fit', width: 0 },
+  { id: 'desktop', label: '桌面', icon: 'desktop', width: 1440 },
+  { id: 'tablet', label: '平板', icon: 'tablet', width: 768 },
+  { id: 'phone', label: '手机', icon: 'phone', width: 390 },
+];
 /** The slot is a native browser surface. Keep app controls outside its rectangle. */
 export function WebPreview({
   source,
@@ -54,7 +61,8 @@ export function WebPreview({
     [frozen, setFrozen] = useState<string>();
   const saveLock = useRef(false),
     restoredMarks = useRef(false),
-    restoringMarks = useRef(false);
+    restoringMarks = useRef(false),
+    reloading = useRef(false);
   const [inspectorTab, setInspectorTab] = useState<'style' | 'attrs' | 'html' | 'tree'>('style');
   const stateRef = useRef(editorState),
     base = useRef<EditableText | undefined>(undefined);
@@ -92,10 +100,16 @@ export function WebPreview({
     const update = (next: WebPreviewState) => {
       if (!disposed && next.id === currentId) {
         if (next.loading) {
+          // The page forgets its comments when it is loaded again, so they are put back afterwards.
+          if (reloading.current) {
+            restoredMarks.current = false;
+            restoringMarks.current = false;
+          }
           base.current = undefined;
           setEditorState(undefined);
           stateRef.current = undefined;
         }
+        if (!next.loading) reloading.current = false;
         setState(next);
       }
     };
@@ -219,8 +233,48 @@ export function WebPreview({
   useEffect(() => {
     setAddress(state?.url || (source.kind === 'url' ? source.url : source.name));
   }, [state?.url, sourceKey]);
+  const zoomTo = (factor: number) =>
+    void window.aelion
+      .webPreviewAction({ id: id.current, action: 'zoom', factor: Math.max(0.25, Math.min(3, factor)) })
+      .then(setState)
+      .catch((error) => setError(error.message));
+  // ---------- One-click widths ----------
+  const surface = useRef<HTMLDivElement>(null),
+    [widthId, setWidthId] = useState('fit'),
+    [room, setRoom] = useState(0),
+    pageWidth = WIDTHS.find((entry) => entry.id === widthId)?.width || 0;
+  useLayoutEffect(() => {
+    const el = surface.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setRoom(el.clientWidth));
+    observer.observe(el);
+    setRoom(el.clientWidth);
+    return () => observer.disconnect();
+  }, []);
+  const fitted = pageWidth && room ? Math.max(0.25, Math.min(1, room / pageWidth)) : 0;
+  useEffect(() => {
+    if (ready && fitted) zoomTo(fitted);
+  }, [ready, fitted, widthId]);
+  const chooseWidth = (next: string) => {
+    if (next === 'fit' && widthId !== 'fit') zoomTo(1);
+    setWidthId(next);
+  };
+  // ---------- Ctrl+F ----------
+  const looking = useRef(false);
+  usePreviewFind((query, step) => {
+    if (!ready || (!query && !looking.current)) return;
+    looking.current = Boolean(query);
+    if (!query) runtimeRef.current?.found(undefined);
+    void window.aelion
+      .webPreviewAction({ id: id.current, action: 'find', find: { text: query, step } })
+      .catch(() => {});
+  });
+  useEffect(() => {
+    if (looking.current) runtimeRef.current?.found(state?.find);
+  }, [state?.find?.active, state?.find?.total]);
   const action = async (action: 'back' | 'forward' | 'reload' | 'navigate', url?: string) => {
     setError('');
+    reloading.current = action === 'reload';
     try {
       setState(await window.aelion.webPreviewAction({ id: id.current, action, url }));
     } catch (reason) {
@@ -338,6 +392,10 @@ export function WebPreview({
         runtimeRef.current?.setMode('browse');
       },
       sendChanges,
+      reload: async () => {
+        reloading.current = true;
+        await window.aelion.webPreviewAction({ id: id.current, action: 'reload' });
+      },
       busy,
       canWrite: Boolean(pageEditor?.write),
       inspect: () => {
@@ -452,7 +510,10 @@ export function WebPreview({
           onFocus={(event) => event.target.select()}
         />
       ) : (
-        <span className="web-preview-document">{state?.url || (source.kind === 'document' ? source.name : '')}</span>
+        // The tab already names the file; a page reached from it is named here.
+        source.kind === 'document' &&
+        state?.url &&
+        state.url !== source.name && <span className="web-preview-document">{state.url}</span>
       )}
       {error && state && (
         <output className="web-preview-error" role="alert" title={error}>
@@ -494,65 +555,39 @@ export function WebPreview({
             : undefined
       }
     >
-      <PreviewToolbar>
-        <div className="fp-tools">
-          <button
-            type="button"
-            disabled={!state || (state.zoomFactor || 1) <= 0.25}
-            aria-label={t('缩小画布')}
-            onClick={() =>
-              void window.aelion
-                .webPreviewAction({
-                  id: id.current,
-                  action: 'zoom',
-                  factor: Math.max(0.25, (state?.zoomFactor || 1) - 0.25),
-                })
-                .then(setState)
-                .catch((error) => setError(error.message))
-            }
-          >
-            <PreviewIcon name="minus" />
-          </button>
-          <PreviewPicker
-            className="fp-zoom-picker"
-            label={t('画布显示比例')}
-            value={String(Math.round((state?.zoomFactor || 1) * 100))}
-            disabled={!state}
-            options={[25, 50, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300].map((value) => ({
-              value: String(value),
-              label: value + '%' + (value === 100 ? ' · ' + t('默认') : ''),
-            }))}
-            onChange={(value) =>
-              void window.aelion
-                .webPreviewAction({ id: id.current, action: 'zoom', factor: Number(value) / 100 })
-                .then(setState)
-                .catch((error) => setError(error.message))
-            }
-          />
-          <button
-            type="button"
-            disabled={!state || (state.zoomFactor || 1) >= 3}
-            aria-label={t('放大画布')}
-            onClick={() =>
-              void window.aelion
-                .webPreviewAction({
-                  id: id.current,
-                  action: 'zoom',
-                  factor: Math.min(3, (state?.zoomFactor || 1) + 0.25),
-                })
-                .then(setState)
-                .catch((error) => setError(error.message))
-            }
-          >
-            <PreviewIcon name="plus" />
-          </button>
-        </div>
+      <PreviewToolbar place="bar">
+        {!device && (
+          <div className="fp-widths" role="radiogroup" aria-label={t('页面宽度')}>
+            {WIDTHS.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                role="radio"
+                aria-checked={entry.id === widthId}
+                aria-label={t(entry.label)}
+                title={t(entry.label) + (entry.width ? ' · ' + entry.width : '')}
+                onClick={() => chooseWidth(entry.id)}
+              >
+                <PreviewIcon name={entry.icon} />
+              </button>
+            ))}
+          </div>
+        )}
+        <ZoomControl scale={state?.zoomFactor || 1} min={0.25} max={3} disabled={!state} onZoom={zoomTo} />
       </PreviewToolbar>
       {navigationHost ? createPortal(navigation, navigationHost) : navigation}
       <div
+        ref={surface}
         className="web-preview-surface"
+        data-width={!device && pageWidth ? '' : undefined}
         data-devices={device ? (device.mirror ? 2 : 1) : undefined}
-        style={device ? deviceStyle(device) : undefined}
+        style={
+          device
+            ? deviceStyle(device)
+            : pageWidth
+              ? ({ '--page-width': Math.min(pageWidth, room || pageWidth) + 'px' } as React.CSSProperties)
+              : undefined
+        }
       >
         {framed(
           <div ref={slot} className="web-preview-slot" tabIndex={0} aria-label={t('网页预览')}>

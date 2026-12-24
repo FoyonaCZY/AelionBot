@@ -1,391 +1,115 @@
+/*
+ * The chat beside a docked preview: a narrow rail standing on the frame, with the preview as the sheet next to it.
+ * It is the same conversation with less around it — no sidebar, no header actions, earlier replies cut to three lines.
+ */
 body:has(.fp-panel[data-layout='docked']) {
   --preview-chat-width: 344px;
 }
+.preview-bot-switcher {
+  display: none;
+}
 @media (min-width: 1000px) {
   body:has(.fp-panel[data-layout='docked']) {
-    background: #f4f4f4 !important;
+    background: var(--surface-frame) !important;
   }
-
-  :root[data-theme='dark'] body:has(.fp-panel[data-layout='docked']) {
-    background: #1a1c22 !important;
-  }
-
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] {
-    width: var(--preview-chat-width);
+    grid-template-columns: minmax(0, 1fr) !important;
+    /* It reaches under the preview's round corners, so the frame's colour does too. */
+    width: calc(var(--preview-chat-width) + 24px);
     min-width: 0;
     height: 100vh;
-    padding: 52px 12px 12px;
-    background: light-dark(#f4f4f4, #1a1c22) !important;
-    grid-template-columns: minmax(0, 1fr) !important;
+    padding: 0 24px 0 0;
+  }
+  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'][data-platform='darwin'] {
+    padding-top: 40px;
+  }
+  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] > :is(.sidebar, .computer-details, .details) {
+    display: none;
   }
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] > .conversation {
     height: 100%;
+    min-width: 0;
     min-height: 0;
     overflow: hidden;
-    border: 1px solid light-dark(#e9e9e9, #ffffff14);
-    border-radius: var(--radius-lg);
-    background: light-dark(#ffffff, #222222);
-    box-shadow: var(--elev-2);
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] > .sidebar,
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] > .computer-details {
-    display: none;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header {
-    min-height: 28px;
-    height: 28px;
-    padding: 0 13px 5px;
-    gap: 5px;
-  }
-  body:has(.fp-panel[data-layout='docked']) .chat-header .bot-heading {
-    display: none;
-  }
-  body:has(.fp-panel[data-layout='docked']) .chat-header .header-actions {
-    width: 100%;
-    justify-content: space-between;
-  }
-  body:has(.fp-panel[data-layout='docked']) .messages {
-    padding: 14px 14px;
-    overflow-anchor: none;
-  }
-  body:has(.fp-panel[data-layout='docked']) .composer-wrap {
-    padding: 10px;
-    min-width: 0;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .conversation {
-    min-width: 0;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .composer {
-    min-width: 0;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .composer-bottom {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
-    grid-template-rows: auto auto;
-    gap: 8px 6px;
-    align-items: center;
-    justify-content: stretch;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .composer-tools {
-    grid-column: 1/-1;
-    grid-row: 1;
-    width: 100%;
-    margin-right: 0;
-    min-width: 0;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .permission-mode {
-    grid-column: 1;
-    grid-row: 2;
-    justify-self: start;
-    min-width: 0;
-    max-width: 100%;
-    overflow: hidden;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .permission-mode > .aelion-select {
-    min-width: 0;
-    max-width: 100%;
-    font-size: var(--text-micro);
-    min-height: 28px;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .context-usage-trigger {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .composer-bottom > .icon-button {
-    grid-column: 3;
-    grid-row: 2;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .composer .send-button {
-    grid-column: 4;
-    grid-row: 2;
-    justify-self: end;
-  }
-}
-.fp-layer.is-docked {
-  top: 52px;
-  right: 12px;
-  bottom: 12px;
-  left: var(--preview-chat-width, 344px);
-  width: auto;
-  overflow: hidden;
-  border: 1px solid light-dark(#e9e9e9, #ffffff14);
-  border-radius: var(--radius-lg);
-  background: var(--fp-canvas);
-  box-shadow: var(--elev-2);
-}
-
-.fp-layer.is-docked .fp-panel {
-  border-left: 0;
-  border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.58) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(30px) saturate(1.1);
-}
-
-@media (prefers-color-scheme: dark) {
-  .fp-layer.is-docked {
-    border-color: rgba(255, 255, 255, 0.1);
-    background: rgba(33, 33, 33, 0.48);
-  }
-
-  .fp-layer.is-docked .fp-panel {
-    background: rgba(33, 33, 33, 0.64) !important;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  }
-}
-
-@media (max-width: 999px) {
-  .fp-layer.is-docked {
-    inset: 0;
-    width: auto;
-    border: 0;
     border-radius: 0;
     box-shadow: none;
+    /* Replies stand on the frame here, so they are lifted off it instead of pressed into it. */
+    --conversation-canvas: var(--rail);
+    --conversation-edge: var(--rail);
   }
-
-  .fp-layer.is-docked .fp-panel {
-    border-radius: 0;
-  }
-}
-
-/* Canvas conversation rail: compact thread, not a squeezed copy of the full chat. */
-@media (min-width: 1000px) {
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header {
-    height: 44px;
-    min-height: 44px;
-    padding: 6px 12px;
-    gap: 8px;
+    height: 46px;
+    min-height: 46px;
+    padding: 0 14px;
+    border: 0;
+    background: transparent;
   }
-
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header .bot-heading {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
     min-width: 0;
   }
-
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header .bot-heading .avatar {
     width: 24px;
     height: 24px;
   }
-
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header .bot-heading strong {
     overflow: hidden;
     font-size: var(--text-small);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header .bot-heading strong::after {
-    content: ' · 画布';
-    color: var(--text-muted);
-    font-size: 10px;
-    font-weight: var(--weight-body);
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header .session-heading {
+  body:has(.fp-panel[data-layout='docked'])
+    .app-shell[data-page='chat']
+    .chat-header
+    :is(.session-heading, .chat-heading-separator, .header-actions) {
     display: none;
   }
-
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header .header-actions {
-    display: none;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .messages::before {
-    content: '画布对话 · 最近消息';
-    display: block;
-    padding: 1px 2px 9px;
-    color: var(--text-muted);
-    font-size: 10px;
-  }
-
-  /* The composer still floats over the end of the list here, so keep the room it measures (use-floating-composer). */
+  /* The composer still floats over the end of the list, so keep the room it measures (use-floating-composer). */
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .messages {
-    padding: 10px 12px calc(var(--composer-inset, 120px) + 14px);
+    padding: 6px 12px calc(var(--composer-inset, 120px) + 14px);
     scroll-padding-bottom: calc(var(--composer-inset, 120px) + 14px);
+    overflow-anchor: none;
   }
-
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .message-row {
     margin: 9px 0;
   }
-
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .message-row:not(:last-child) .markdown {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
   }
-
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .bubble {
-    padding: 8px 10px;
+    padding: 9px 12px;
     border-radius: var(--radius-lg);
     font-size: var(--text-small);
     line-height: 1.6;
   }
-
-  /* The composer floats over the messages here too, so it brings its own surface. */
+  body:has(.fp-panel[data-layout='docked'])
+    .app-shell[data-page='chat']
+    .message-row:not(.user)
+    .bubble:not(.is-media) {
+    background: var(--surface-float);
+    box-shadow: var(--elev-1);
+  }
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .composer {
+    min-width: 0;
     border-radius: var(--radius-lg);
     background: var(--surface-float);
     box-shadow: var(--elev-2);
   }
-
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .permission-mode,
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .context-usage-slot {
+  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] :is(.permission-mode, .context-usage-slot) {
     display: none !important;
   }
-
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .composer-bottom {
     display: flex;
     align-items: center;
     gap: 6px;
   }
-
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .composer-tools {
     flex: 1;
     min-width: 0;
   }
-
-  /* Designer tasks use their own workspace, not ConversationPane. Keep the same compact
-     canvas rail when their preview is docked. */
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace {
-    background: light-dark(#ffffff, #222222) !important;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-header {
-    height: 44px;
-    min-height: 44px;
-    padding: 6px 12px;
-    gap: 8px;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-identity {
-    display: none;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-header,
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-thread,
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-task-composer {
-    background: light-dark(#ffffff, #222222) !important;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-identity .avatar {
-    width: 24px;
-    height: 24px;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-identity strong {
-    overflow: hidden;
-    font-size: var(--text-caption);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-thread {
-    padding: 10px 12px 14px;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-thread::before {
-    content: '画布对话 · 最近消息';
-    display: block;
-    padding: 1px 2px 9px;
-    color: var(--text-muted);
-    font-size: 10px;
-  }
-
-  body:has(.fp-panel[data-layout='docked'])
-    .designer-workspace
-    .designer-thread
-    .message-row:not(:last-child)
-    .markdown {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-thread .message-row {
-    margin: 9px 0;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-thread .bubble {
-    padding: 8px 10px;
-    border-radius: var(--radius-lg);
-    font-size: var(--text-small);
-    line-height: 1.6;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-activity {
-    padding: 10px;
-    border-radius: var(--radius-md);
-    font-size: var(--text-micro);
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-task-composer {
-    padding: 8px;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .designer-workspace .designer-task-composer .permission-mode {
-    display: none !important;
-  }
-
-  body:has(.fp-panel[data-layout='docked']) .preview-bot-switcher {
-    display: none !important;
-  }
-}
-.preview-bot-switcher {
-  height: 40px;
-  display: flex;
-  align-items: center;
-  padding: 4px 8px;
-  flex-shrink: 0;
-}
-.preview-bot-switcher > .preview-picker {
-  width: 100%;
-  font-size: var(--text-caption);
-  height: 32px;
-}
-.preview-bot-switcher .avatar {
-  flex-shrink: 0;
-}
-.fp-resize-handle {
-  position: absolute;
-  z-index: 30;
-  left: -4px;
-  top: 0;
-  bottom: 0;
-  width: 8px;
-  border: 0;
-  background: transparent;
-  cursor: col-resize;
-  padding: 0;
-}
-.fp-resize-handle:hover,
-.fp-resize-handle:focus-visible {
-  background: #8badd633;
-  outline: none;
-}
-
-.fp-layer .fp-directory {
-  background: #fafbfc;
-  color: #738193;
-  color-scheme: light;
-  border-color: #e5eaf0;
-  scrollbar-color: #c6d0dc transparent;
-}
-.fp-directory .wft-entry,
-.fp-directory .wft-state,
-.fp-directory .fp-session-file {
-  color: #738193;
-}
-.fp-directory .wft-entry > svg {
-  color: #94a1b1;
-}
-.fp-directory .wft-entry:hover {
-  background: #f0f4f8;
-}
-.fp-directory .wft-entry.is-current,
-.fp-directory .fp-session-file[aria-current='page'] {
-  background: #edf2f8;
-  color: #456487;
 }

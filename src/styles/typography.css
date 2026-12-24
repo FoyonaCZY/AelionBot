@@ -255,13 +255,8 @@
 :root .usage-metrics strong {
   font-weight: var(--weight-label);
 }
-:root :is(.fp-layer, .fp-title h2, .fp-tools, .fp-toolbar) {
+:root .fp-layer {
   font-family: var(--font-ui);
-}
-:root .fp-source {
-  font-family: var(--font-code);
-  font-size: var(--text-code, 13px);
-  font-weight: var(--weight-body);
 }
 :root :is(.permission-mode, .scheduled-row-footer) {
   min-width: 0;

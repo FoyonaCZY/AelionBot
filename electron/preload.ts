@@ -37,6 +37,7 @@ const api: AelionAPI = {
   onPreviewFeedbackInput: subscribe('onPreviewFeedbackInput'),
   onWebPreview: subscribe('onWebPreview'),
   onWebPreviewEscape: subscribe('onWebPreviewEscape'),
+  onWebPreviewFind: subscribe('onWebPreviewFind'),
   localPathsForFiles: (files) =>
     (Array.isArray(files) ? files.slice(0, 100) : []).map((file) => webUtils.getPathForFile(file)).filter(Boolean),
   prepareAttachmentDrop: async (input) => {

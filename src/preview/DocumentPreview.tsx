@@ -1,100 +1,55 @@
 import { useState } from 'react';
 import type { ArtifactPreview } from '../../shared/types/core';
-import { sourceLanguage } from '../../shared/preview/source-language';
 import { CodePreview } from './CodePreview';
-import { CsvPreview } from './CsvPreview';
-import Markdown from '../chat/MessageMarkdown';
+import { MarkdownPreview } from './MarkdownPreview';
 import { PreviewIcon } from './PreviewIcon';
 import { PreviewToolbar } from './PreviewToolbar';
+import { SheetPreview } from './SheetPreview';
 import { previewFormat, previewHtml } from './preview-utils';
 import { useI18n } from '../i18n';
 
+/** Text files: a reader for Markdown, a sheet for CSV, and lines of source for the rest. */
 export function DocumentPreview({
+  id,
   value,
+  before,
   name,
   onRendered,
+  onSeen,
 }: {
+  id: string;
   value: ArtifactPreview;
+  /** What it showed when it was last on screen, if that was different. */
+  before?: ArtifactPreview;
   name: string;
+  /** For the source of a page that cannot be edited: goes back to the page. */
   onRendered?: () => void;
+  onSeen?: () => void;
 }) {
-  const { t } = useI18n();
-  const [source, setSource] = useState(Boolean(onRendered)),
-    [device, setDevice] = useState('fit');
-  const html = value.kind === 'html',
-    markdown = value.kind === 'markdown',
-    csv = previewFormat(name) === 'csv';
+  const { t } = useI18n(),
+    [source, setSource] = useState(Boolean(onRendered)),
+    content = value.content || '';
+  if (value.kind === 'markdown')
+    return <MarkdownPreview id={id} content={content} before={before?.content} onSeen={onSeen} />;
+  if (['csv', 'tsv'].includes(previewFormat(name)))
+    return <SheetPreview id={id} content={content} before={before?.content} onSeen={onSeen} />;
+  const html = value.kind === 'html';
   return (
     <>
-      <PreviewToolbar>
-        <div className="fp-segments" aria-label={t('查看方式')}>
-          {html || markdown ? (
-            <>
-              <button
-                aria-pressed={!source}
-                onClick={() => (onRendered ? onRendered() : setSource(false))}
-                title={t('预览')}
-                aria-label={t('预览')}
-              >
-                <PreviewIcon name="eye" />
-              </button>
-              <button aria-pressed={source} onClick={() => setSource(true)} title={t('源码')} aria-label={t('源码')}>
-                <PreviewIcon name="code" />
-              </button>
-            </>
-          ) : (
-            <span>{csv ? t('表格') : sourceLanguage(name) ? t('源码') : t('文本')}</span>
-          )}
-        </div>
-        {html && !source && (
-          <div className="fp-segments" aria-label={t('网页显示尺寸')}>
-            {[
-              ['fit', '自适应'],
-              ['1440', '桌面'],
-              ['768', '平板'],
-              ['390', '手机'],
-            ].map(([id, label]) => (
-              <button
-                key={id}
-                aria-pressed={device === id}
-                onClick={() => setDevice(id)}
-                title={t(label)}
-                aria-label={t(label)}
-              >
-                <PreviewIcon
-                  name={id === 'fit' ? 'fit' : id === '1440' ? 'desktop' : id === '768' ? 'tablet' : 'phone'}
-                />
-              </button>
-            ))}
+      {html && (
+        <PreviewToolbar>
+          <div className="fp-tools">
+            <button type="button" onClick={() => (onRendered ? onRendered() : setSource(!source))}>
+              <PreviewIcon name={source ? 'eye' : 'code'} />
+              {source ? t('预览') : t('源码')}
+            </button>
           </div>
-        )}
-      </PreviewToolbar>
+        </PreviewToolbar>
+      )}
       {html && !source ? (
-        <div className="fp-web-stage">
-          <iframe
-            className="fp-web-frame"
-            title={name}
-            sandbox=""
-            srcDoc={previewHtml(value.content || '')}
-            style={{ width: device === 'fit' ? '100%' : Number(device) }}
-          />
-        </div>
+        <iframe className="fp-web-frame" title={name} sandbox="" srcDoc={previewHtml(content)} />
       ) : (
-        <div
-          className={`fp-document-stage ${csv ? 'fp-csv-stage' : !markdown || source ? 'fp-source-stage' : ''}`}
-          tabIndex={0}
-          aria-label={t('文档内容')}
-        >
-          {markdown && !source ? (
-            <article className="fp-paper markdown">
-              <Markdown>{value.content || ''}</Markdown>
-            </article>
-          ) : csv ? (
-            <CsvPreview content={value.content || ''} />
-          ) : (
-            <CodePreview content={value.content || ''} name={name} />
-          )}
-        </div>
+        <CodePreview id={id} content={content} before={before?.content} name={name} onSeen={onSeen} />
       )}
     </>
   );

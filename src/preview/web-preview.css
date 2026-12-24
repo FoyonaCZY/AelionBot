@@ -1,244 +1,83 @@
+/* A web page in the preview. The page itself is a native view laid over .web-preview-slot; the rest is around it. */
 .web-preview {
   position: absolute;
   inset: 0;
-  background: #fff;
-  color: #30343b;
-  color-scheme: light;
-  --web-bottom: 0px;
-}
-.fp-web-navigation-slot {
-  display: none;
-}
-.fp-layer:has(.web-preview) {
-  --web-chrome-top: 38px;
-}
-.fp-layer.is-docked:has(.web-preview),
-.fp-layer.is-studio:has(.web-preview) {
-  --web-chrome-top: 0px;
-}
-.fp-layer:has(.web-preview) .fp-header {
-  min-height: 0;
-  padding: var(--web-chrome-top) 12px 0;
-  align-items: center;
-  gap: 8px;
-  background: #fff;
-  border-bottom: 1px solid #eceef1;
-}
-.fp-layer:has(.web-preview) .fp-title:has(h2) {
-  display: none;
-}
-.fp-layer:has(.web-preview) .fp-title:has(.fp-file-select) {
-  max-width: 22%;
-  min-height: 32px;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.fp-layer:has(.web-preview) .fp-web-navigation-slot {
-  display: block;
-  flex: 1;
-  min-width: 0;
-  pointer-events: auto;
-}
-.fp-layer:has(.web-preview) .fp-actions {
-  margin-left: 0;
-  padding: 0;
-  gap: 2px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  align-items: center;
-}
-.fp-layer:has(.web-preview) .fp-actions button {
-  min-width: 28px;
-  min-height: 30px;
-  padding: 5px;
-  border-radius: var(--radius-sm);
-}
-.fp-layer:has(.web-preview) .fp-actions .fp-reload {
-  display: none;
-}
-.fp-layer:has(.web-preview) .fp-action-divider {
-  margin: 0 3px;
-}
-.fp-layer:has(.web-preview) .fp-directory {
-  padding-top: calc(var(--web-chrome-top) + 80px);
+  background: var(--pv-stage);
 }
 .web-preview-nav {
   display: flex;
   align-items: center;
   gap: 2px;
   width: 100%;
-  height: 32px;
   margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #626a75;
 }
-.web-preview-nav button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 30px;
-  flex-shrink: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 4px;
-  background: transparent;
-  color: inherit;
-}
-.web-preview-nav button:hover {
-  background: #f0f2f5;
-  color: #202630;
-}
-.web-preview-nav button:disabled {
-  opacity: 0.3;
-}
-.web-preview-nav input {
+:root .fp-layer .web-preview-nav > input {
   flex: 1;
   min-width: 0;
-  height: 30px;
+  height: var(--size-sm);
+  min-height: 0;
   margin-left: 4px;
-  padding: 4px 10px;
-  border: 1px solid transparent;
-  background: #f4f5f7;
-  border-radius: var(--radius-sm);
-  color: #454d58;
-  font: inherit;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--pv-soft);
+  color: var(--pv-ink);
   font-size: var(--text-caption);
-  outline: none;
-}
-.web-preview-nav input:focus {
-  background: #fff;
-  border-color: #c6d4e4;
-}
-.web-preview-nav button:focus-visible,
-.web-preview-slot:focus-visible {
-  outline: 2px solid var(--ctl-accent-ring);
-  outline-offset: 1px;
 }
 .web-preview-document {
-  flex: 1;
   min-width: 0;
-  font-size: var(--text-caption);
+  padding: 0 8px;
   overflow: hidden;
+  color: var(--pv-muted);
+  font-size: var(--text-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0 8px;
-}
-.web-preview-slot {
-  position: absolute;
-  top: var(--fp-chrome-height, calc(var(--web-top) + 48px));
-  bottom: var(--web-bottom);
-  left: 0;
-  right: 0;
-  overflow: hidden;
-  background: #fff;
-}
-.fp-layer .web-preview-surface {
-  position: absolute;
-  top: var(--fp-chrome-height, calc(var(--web-top) + 48px));
-  right: 0;
-  bottom: var(--web-bottom);
-  left: 0;
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-}
-.web-preview-surface .web-preview-slot {
-  position: relative;
-  inset: auto;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-.fp-layer.is-studio[data-device] .web-preview-surface,
-.fp-layer.is-expanded[data-device] .web-preview-surface {
-  top: var(--fp-chrome-height, calc(var(--web-top) + 48px));
-  right: 0;
-  bottom: var(--web-bottom);
-  left: 0;
-  display: grid;
-  place-items: center;
-  background: #f0f2f5;
-  padding: 12px;
-  container-type: size;
-}
-.fp-layer.is-studio[data-device] .web-preview-surface .web-preview-slot,
-.fp-layer.is-expanded[data-device] .web-preview-surface .web-preview-slot {
-  position: relative;
-  inset: auto;
-  flex: none;
-  max-width: 100%;
-  max-height: 100%;
-  box-shadow: 0 2px 16px #17202b14;
-}
-.fp-layer.is-studio[data-device='phone'] .web-preview-surface .web-preview-slot,
-.fp-layer.is-expanded[data-device='phone'] .web-preview-surface .web-preview-slot {
-  width: min(390px, 100cqw);
-  height: min(844px, 100cqh);
-  aspect-ratio: auto;
-  border-radius: 18px;
-  box-shadow:
-    0 0 0 4px #25282e,
-    0 8px 20px #0002;
-  overflow: hidden;
-}
-.fp-layer.is-studio[data-device='slide'] .web-preview-surface .web-preview-slot,
-.fp-layer.is-expanded[data-device='slide'] .web-preview-surface .web-preview-slot {
-  width: min(100cqw, calc(100cqh * 16 / 9));
-  height: auto;
-  aspect-ratio: 16/9;
-  border-radius: 2px;
-}
-.fp-layer.is-studio[data-device='page'] .web-preview-surface .web-preview-slot,
-.fp-layer.is-expanded[data-device='page'] .web-preview-surface .web-preview-slot {
-  width: 100%;
-  height: 100%;
-  aspect-ratio: auto;
-  border-radius: 2px;
-  background: #fff;
-}
-.web-preview-loading {
-  width: 12px;
-  height: 12px;
-  margin: 0 6px;
-  border: 1.5px solid #e0e4e9;
-  border-top-color: #727f90;
-  border-radius: 50%;
-  animation: motion-spin 0.8s linear infinite;
-}
-.fp-layer[data-feedback-capture='true'] .web-preview-nav {
-  visibility: hidden;
-}
-@media (prefers-reduced-motion: reduce) {
-  .web-preview-loading {
-    animation: none;
-  }
 }
 .web-preview-error {
   max-width: 35%;
-  color: #a3624d;
-  font-size: var(--text-micro);
   overflow: hidden;
+  color: light-dark(#a3624d, #f2b29d);
+  font-size: var(--text-micro);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-@media (max-width: 700px) {
-  .fp-layer:has(.web-preview) .fp-header {
-    gap: 4px;
-    padding-left: 8px;
-    padding-right: 8px;
-  }
-  .web-preview-nav input {
-    padding: 4px 7px;
-    margin-left: 2px;
-  }
+.web-preview-loading {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin: 0 6px;
+  border: 1.5px solid var(--pv-line);
+  border-top-color: var(--pv-muted);
+  border-radius: 50%;
+  animation: motion-spin 0.8s linear infinite;
 }
-
+.fp-layer .web-preview-surface {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+}
+.web-preview-surface .web-preview-slot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #fff;
+}
+.web-preview-slot > .fp-state {
+  height: 100%;
+  background: var(--pv-stage);
+}
+.web-preview-slot:focus-visible {
+  outline: 2px solid var(--ctl-accent-ring);
+  outline-offset: -2px;
+}
+/* One-click widths: the page in the middle at the width chosen, on the stage. */
+.fp-layer .web-preview-surface[data-width] .web-preview-slot {
+  flex: 0 0 var(--page-width);
+  box-shadow: 0 0 0 0.5px var(--hairline);
+}
 .web-preview-frozen {
   position: absolute;
   inset: 0;
@@ -249,4 +88,93 @@
   object-fit: fill;
   pointer-events: none;
   user-select: none;
+}
+
+/* ---------- Slides and pages of a design, when the preview fills the window ---------- */
+.fp-layer.is-expanded:is([data-device='slide'], [data-device='page']) .web-preview-surface {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  container-type: size;
+}
+.fp-layer.is-expanded:is([data-device='slide'], [data-device='page']) .web-preview-surface .web-preview-slot {
+  flex: none;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 2px;
+}
+.fp-layer.is-expanded[data-device='slide'] .web-preview-surface .web-preview-slot {
+  width: min(100cqw, calc(100cqh * 16 / 9));
+  height: auto;
+  aspect-ratio: 16/9;
+}
+.fp-layer.is-expanded[data-device='page'] .web-preview-surface .web-preview-slot {
+  width: 100%;
+  height: 100%;
+}
+.fp-layer[data-device] .web-preview-surface {
+  background-color: var(--pv-stage);
+  background-image: radial-gradient(var(--pv-dot) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.fp-layer[data-device='phone'] .web-preview-surface {
+  container-type: size;
+}
+
+/* ---------- phone frames: one device, or two side by side at the same scale ---------- */
+.fp-layer[data-device='phone'] .web-preview-surface[data-devices] {
+  --device-gap: 48px;
+  --device-caption: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--device-gap);
+  padding: 20px 24px;
+}
+.fp-layer[data-device='phone'] .web-preview-device {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.fp-layer[data-device='phone'] .web-preview-surface .web-preview-slot {
+  /* Width follows the tighter of the two limits, so both frames keep the same scale. */
+  --fit: min(
+    calc((100cqw - 48px) * var(--device-w) / var(--devices-w-num, 1)),
+    calc((100cqh - 40px - var(--device-caption)) * var(--device-w) / var(--devices-h-num, 1))
+  );
+  width: min(calc(var(--device-w) * 1px), var(--fit));
+  height: auto;
+  aspect-ratio: var(--device-w) / var(--device-h);
+  max-width: none;
+  max-height: none;
+  border-radius: 28px;
+  background: #fff;
+  box-shadow:
+    0 0 0 8px light-dark(#1d1d1d, #0f0f0f),
+    0 0 0 9px light-dark(#00000014, #ffffff14),
+    0 24px 50px #2d2d2d2a;
+}
+.fp-layer[data-device='phone'] .web-preview-surface .web-preview-mirror {
+  --fit: min(
+    calc((100cqw - 48px) * var(--mirror-w) / var(--devices-w-num, 1)),
+    calc((100cqh - 40px - var(--device-caption)) * var(--mirror-w) / var(--devices-h-num, 1))
+  );
+  width: min(calc(var(--mirror-w) * 1px), var(--fit));
+  aspect-ratio: var(--mirror-w) / var(--mirror-h);
+}
+.web-preview-device-caption {
+  font-size: var(--text-micro);
+  color: var(--pv-muted, #74777b);
+  white-space: nowrap;
+}
+
+.fp-layer[data-feedback-capture='true'] .web-preview-nav {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .web-preview-loading {
+    animation: none;
+  }
 }

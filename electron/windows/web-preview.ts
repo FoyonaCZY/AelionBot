@@ -310,6 +310,11 @@ export class WebPreviewBrowser {
       view.webContents.on('did-navigate', () => void emulateScheme(view.webContents, active.scheme).catch(() => {}));
       view.webContents.on('did-navigate', update);
       view.webContents.on('did-navigate-in-page', update);
+      view.webContents.on('found-in-page', (_event, result) => {
+        if (this.active !== active || !active.state.find) return;
+        active.state = { ...active.state, find: { active: result.activeMatchOrdinal, total: result.matches } };
+        this.emit(active);
+      });
       view.webContents.on('page-title-updated', update);
       view.webContents.on('did-fail-load', (_e, code, message, _url, main) => {
         if (code === -3 || !main) return;
@@ -318,6 +323,18 @@ export class WebPreviewBrowser {
         this.emit(active);
       });
       view.webContents.on('before-input-event', (event, input) => {
+        if (
+          input.type === 'keyDown' &&
+          (input.control || input.meta) &&
+          !input.alt &&
+          !input.shift &&
+          input.key.toLowerCase() === 'f'
+        ) {
+          event.preventDefault();
+          this.window.webContents.focus();
+          this.window.webContents.send('web-preview:find', id);
+          return;
+        }
         if (input.type === 'keyDown' && input.key === 'Escape') {
           event.preventDefault();
           this.window.webContents.focus();
@@ -417,7 +434,7 @@ export class WebPreviewBrowser {
     if (!this.window.isDestroyed()) this.window.contentView.removeChildView(mirror.view);
     if (!mirror.view.webContents.isDestroyed()) mirror.view.webContents.close();
   }
-  async action(id: string, action: string, url?: string, factor?: number) {
+  async action(id: string, action: string, url?: string, factor?: number, find?: { text: string; step: number }) {
     const active = this.active;
     if (!active || active.id !== id) throw Error('网页预览已关闭');
     const wc = active.view.webContents;
@@ -427,6 +444,17 @@ export class WebPreviewBrowser {
       active.state.zoomFactor = factor;
       this.applyZoom(active);
       this.emit(active);
+      return active.state;
+    }
+    if (action === 'find') {
+      const text = typeof find?.text === 'string' ? find.text.slice(0, 500) : '';
+      if (!text) {
+        active.state = { ...active.state, find: undefined };
+        wc.stopFindInPage('clearSelection');
+      } else {
+        active.state = { ...active.state, find: active.state.find || { active: 0, total: 0 } };
+        wc.findInPage(text, { forward: find?.step !== -1, findNext: !find?.step });
+      }
       return active.state;
     }
     if (['reload', 'navigate'].includes(action) && this.editor.dirty)

@@ -10,7 +10,7 @@ export function registerWebPreview(ctx: IpcContext) {
     ctx.webPreview!.bounds(String(input?.id), input?.rect, input?.visible === true),
   );
   handle('webPreviewAction', (input) =>
-    ctx.webPreview!.action(String(input?.id), String(input?.action), input?.url, input?.factor),
+    ctx.webPreview!.action(String(input?.id), String(input?.action), input?.url, input?.factor, input?.find),
   );
   handle('closeWebPreview', (id) => ctx.webPreview!.close(String(id)));
   handle('webPreviewAppearance', (input) =>

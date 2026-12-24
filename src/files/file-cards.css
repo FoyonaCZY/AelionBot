@@ -194,3 +194,8 @@
     transition: none;
   }
 }
+:where(.file-kind-icon) {
+  --file-ink: light-dark(#8b8f98, #a9adb6);
+  flex: none;
+  color: var(--file-ink);
+}

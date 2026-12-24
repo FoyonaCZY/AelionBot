@@ -370,7 +370,7 @@ export function AttachmentList({
       ...(sourceTextFile(file.name) ? { editor: { read: () => window.aelion.readEditableAttachment(file.id) } } : {}),
     }));
     if (openPreview) openPreview(items, index);
-    else setSelected({ items, index });
+    else setSelected({ items: [{ ...items[index], siblings: items }], index: 0 });
   };
   if (!shown.length) return null;
   const visible = images.slice(0, MOSAIC),
@@ -420,10 +420,10 @@ export function AttachmentList({
       )}
       {selected && (
         <FilePreview
-          key={selected.items[selected.index].id}
           items={selected.items}
+          index={selected.index}
+          onTabs={setSelected}
           feedbackScope={feedbackScope}
-          initialIndex={selected.index}
           onClose={() => setSelected(undefined)}
         />
       )}

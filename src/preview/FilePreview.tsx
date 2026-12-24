@@ -1,9 +1,21 @@
 import { CanvasExportStatus, type CanvasExportState } from './CanvasExportStatus';
-import { PreviewOpenMenu } from './PreviewOpenMenu';
+import { PreviewMoreMenu, type PreviewMenuItem } from './PreviewMoreMenu';
+import { PreviewTabs } from './PreviewTabs';
+import { closeTab, openTab, turnTab, type PreviewTabs as Tabs } from './preview-tabs';
+import { FindBar } from './FindBar';
+import { SelectionBar, useTextPick } from './SelectionBar';
+import { usePreviewWatch } from './use-preview-watch';
 import { previewOpenTarget, type PreviewOpenAction } from '../../shared/preview/preview-open';
 import { previewHistoryShortcut, previewTextInput } from '../../shared/preview/preview-shortcuts';
-import { FileAnnotationLayer } from './FileAnnotationLayer';
-import { PreviewRuntimeContext, type VideoPreviewControls, type WebPreviewControls } from './preview-runtime';
+import { FileAnnotationLayer, type FilePins } from './FileAnnotationLayer';
+import {
+  PreviewRuntimeContext,
+  type PreviewFind,
+  type PreviewFound,
+  type PreviewPick,
+  type VideoPreviewControls,
+  type WebPreviewControls,
+} from './preview-runtime';
 import type { VideoProjectDetail } from '../../shared/types/video-studio-types';
 import type { AnnotationTool, PreviewAnnotation, PreviewMode } from '../../shared/types/preview-editor-types';
 import { PreviewPicker } from './PreviewPicker';
@@ -12,18 +24,16 @@ import { CanvasExportMenu } from './CanvasExportMenu';
 import { canvasDesignSource, type CanvasExportFormat } from '../../shared/preview/canvas-export';
 import type { PreviewChatInput } from './PreviewWorkbench';
 import { usePreviewWorkbench } from './PreviewWorkbench';
-import { PreviewToolbar } from './PreviewToolbar';
 import { PreviewContent } from './PreviewContent';
 import { PreviewFeedback } from './PreviewFeedback';
 import type { AttachmentScope } from '../../shared/types/attachment-types';
 import { draftChanged, editedPreview, usePreviewEdits } from './use-preview-edits';
 import { WorkspaceFileTree } from '../files/WorkspaceFileTree';
 import { workspacePreviewItem } from './workspace-preview';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { PreviewItem, RegisterPreviewGuard } from './FilePreviewContext';
-import { fileSize } from '../files/FileAppearance';
-import { PreviewLayoutContext } from './preview-layout';
+import { FileKindIcon } from '../files/FileAppearance';
 import { previewErrorText, previewKind } from './preview-utils';
 import { useI18n } from '../i18n';
 import { PreviewIcon } from './PreviewIcon';
@@ -31,20 +41,34 @@ import { UnsavedDialog } from './UnsavedDialog';
 import { PinBubble, useWebPinBubble, type PinBubbleActions } from './PinBubble';
 import { useSwitchMotion } from '../ui/motion';
 import { Presence } from '../ui/Presence';
-import { pinNumber } from '../../shared/preview/preview-annotations';
-import './file-preview.css';
-import './file-preview-compact.css';
-import './preview-workbench.css';
-import './preview-editing-tools.css';
+import { nextPinNumber, PIN, pinNumber } from '../../shared/preview/preview-annotations';
 import './preview-shell.css';
+import './file-preview.css';
+import './preview-workbench.css';
 
 const SourceEditor = lazy(() => import('./SourceEditor'));
 /** The page as it looked when its comments were sent, by item, kept for this app session to compare against. */
 const sentSnapshots = new Map<string, { image: string; pins: string[] }>();
+/** A workspace file can be edited wherever it was opened from. */
+const editable = (item: PreviewItem): PreviewItem =>
+  item.editor || !item.workspace
+    ? item
+    : {
+        ...item,
+        editor: workspacePreviewItem(item.workspace.botId, {
+          name: item.name,
+          path: item.workspace.path,
+          size: item.size,
+        }).editor,
+      };
+const shortcut = (key: string) => (/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+') + key;
+
 export function FilePreview({
-  items: initialItems,
-  initialIndex = 0,
+  items: opened,
+  index,
+  onTabs,
   initialExpanded = false,
+  expandSeq,
   feedbackScope,
   onClose,
   registerGuard,
@@ -53,44 +77,49 @@ export function FilePreview({
 }: {
   initialAnnotations?: Record<string, PreviewAnnotation[]>;
   items: PreviewItem[];
+  index: number;
+  /** Opens, closes or switches tabs; the panel stays as it is. */
+  onTabs: (tabs: Tabs) => void;
   feedbackScope?: AttachmentScope;
-  initialIndex?: number;
   initialExpanded?: boolean;
-  onClose: () => void;
+  /** Rises when a Bot asks for the open panel to fill the window. */
+  expandSeq?: number;
+  /** `forget` once the last tab is closed: there is nothing to come back to. */
+  onClose: (forget?: boolean) => void;
   registerGuard?: RegisterPreviewGuard;
   onSessionChange?: (value: {
     annotationCache?: Record<string, PreviewAnnotation[]>;
-    items: PreviewItem[];
-    index: number;
     expanded: boolean;
+    held: string[];
   }) => void;
 }) {
   const { t, language } = useI18n(),
     l = (cn: string, en: string) => (language === 'en' ? en : t(cn)),
     workbench = usePreviewWorkbench();
-  const [items, setItems] = useState(() =>
-      initialItems.map((item) =>
-        item.editor || !item.workspace
-          ? item
-          : {
-              ...item,
-              editor: workspacePreviewItem(item.workspace.botId, {
-                name: item.name,
-                path: item.workspace.path,
-                size: item.size,
-              }).editor,
-            },
-      ),
-    ),
+  const items = useMemo(() => opened.map(editable), [opened]),
+    item = items[index],
+    itemRef = useRef(item),
     [directoryOpen, setDirectoryOpen] = useState(false);
-  const [index, setIndex] = useState(initialIndex),
-    [expanded, setExpanded] = useState(initialExpanded),
+  itemRef.current = item;
+  const [expanded, setExpanded] = useState(initialExpanded),
     [wide, setWide] = useState(() => matchMedia('(min-width:1000px)').matches),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(''),
-    [retry, setRetry] = useState(0);
+    [retry, setRetry] = useState(0),
+    // Rises when the file changed on disk; the tab whose unsaved changes stand in the way of showing that.
+    [refresh, setRefresh] = useState(0),
+    [stale, setStale] = useState<string>(),
+    [contentSeq, setContentSeq] = useState(0);
+  useEffect(() => {
+    if (expandSeq) setExpanded(true);
+  }, [expandSeq]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const content = useRef<HTMLDivElement>(null);
-  useSwitchMotion(content, index, ':scope > :not(.fp-gallery)', 'fade');
+  useSwitchMotion(content, item.id, ':scope > :not(.fp-gallery,.fp-dock)', 'fade');
   const [exportState, setExportState] = useState<CanvasExportState>(),
     exportInFlight = useRef(false);
   const [chatWidth, setChatWidth] = useState(() => {
@@ -116,7 +145,8 @@ export function FilePreview({
   };
   const [mode, setMode] = useState<PreviewMode>('browse'),
     [tool, setTool] = useState<AnnotationTool>('rect'),
-    [web, setWeb] = useState<WebPreviewControls>(),
+    // With the tab it belongs to: for a moment after a switch the last page's controls are still here.
+    [webOf, setWebOf] = useState<{ id: string; controls: WebPreviewControls }>(),
     [video, setVideo] = useState<VideoPreviewControls>(),
     webItems = useRef(new Set<string>()),
     [fileAnnotations, setFileAnnotations] = useState<PreviewAnnotation[]>([]),
@@ -124,18 +154,21 @@ export function FilePreview({
     [domGuardError, setDomGuardError] = useState(''),
     [domSaving, setDomSaving] = useState(false);
   const annotationCache = useRef(initialAnnotations || {}),
-    sourceRevision = useRef(0),
-    previousSource = useRef<string | undefined>(undefined);
+    web = webOf?.id === item.id ? webOf.controls : undefined,
+    setWeb = useCallback(
+      (controls: WebPreviewControls | undefined) => setWebOf(controls && { id: itemRef.current.id, controls }),
+      [],
+    );
   const webRef = useRef(web);
   webRef.current = web;
   const videoRef = useRef(video);
   videoRef.current = video;
-  const fileAnnotationSetter = useRef<(value: PreviewAnnotation[]) => void>(() => {}),
+  const filePins = useRef<FilePins | undefined>(undefined),
     feedbackSubmit = useRef<((input: PreviewChatInput) => Promise<unknown>) | undefined>(undefined);
-  const registerFileAnnotations = useCallback((fn: (value: PreviewAnnotation[]) => void) => {
-    fileAnnotationSetter.current = fn;
+  const registerFileAnnotations = useCallback((pins: FilePins) => {
+    filePins.current = pins;
     return () => {
-      fileAnnotationSetter.current = () => {};
+      if (filePins.current === pins) filePins.current = undefined;
     };
   }, []);
   const registerFeedbackSend = useCallback((fn: (input: PreviewChatInput) => Promise<unknown>) => {
@@ -157,14 +190,15 @@ export function FilePreview({
   };
   const annotations = web ? (mode === 'edit' ? [] : web.state.annotations) : fileAnnotations;
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string>(),
-    // The pin whose comment bubble is open.
-    [bubble, setBubble] = useState<string>();
+    // The pin whose comment bubble is open, and whether finishing it sends it at once.
+    [bubble, setBubble] = useState<string>(),
+    [direct, setDirect] = useState<string>();
   const bubbleRef = useRef(bubble);
   bubbleRef.current = bubble;
   const seenAnnotations = useRef(new Set<string>());
   const setAnnotations = async (value: PreviewAnnotation[]) => {
     if (webRef.current) await webRef.current.command({ type: 'annotations', annotations: value });
-    else fileAnnotationSetter.current(value);
+    else filePins.current?.update(value);
   };
   const selectAnnotation = (id: string) => {
     setSelectedAnnotationId(id);
@@ -221,7 +255,15 @@ export function FilePreview({
       );
       void setAnnotations(next).catch((error) => setNotice(previewErrorText(error)));
     },
-    close: () => setBubble(undefined),
+    close: () => {
+      setBubble(undefined);
+      setDirect(undefined);
+    },
+    submit: (id, value) => {
+      pinActions.commit(id, value);
+      pinActions.close();
+      void feedbackSubmit.current?.({ text: value, pins: [id] }).catch((error) => setNotice(previewErrorText(error)));
+    },
     remove: (id) => {
       setBubble(undefined);
       void setAnnotations(annotationsRef.current.filter((mark) => mark.id !== id)).catch((error) =>
@@ -275,14 +317,40 @@ export function FilePreview({
     setFileAnnotations([]);
     setSelectedAnnotationId(undefined);
     setBubble(undefined);
+    setDirect(undefined);
+    setCellPick(undefined);
+    setStale(undefined);
     seenAnnotations.current = new Set();
-  }, [index]);
+  }, [item.id]);
+  // ---------- Ctrl+F ----------
+  const finder = useRef<PreviewFind | undefined>(undefined),
+    [findSeq, setFindSeq] = useState(0),
+    [findOpen, setFindOpen] = useState(false),
+    [findTarget, setFindTarget] = useState(0),
+    [found, setFound] = useState<PreviewFound>();
+  const registerFind = useCallback((find: PreviewFind) => {
+    finder.current = find;
+    setFindTarget((n) => n + 1);
+    return () => {
+      if (finder.current === find) {
+        finder.current = undefined;
+        setFound(undefined);
+      }
+    };
+  }, []);
+  const openFind = useCallback(() => {
+    if (!finder.current) return;
+    setFindOpen(true);
+    setFindSeq((n) => n + 1);
+  }, []);
+  useEffect(() => window.aelion.onWebPreviewFind?.(openFind), [openFind]);
+  // ---------- What is selected ----------
+  const [cellPick, setCellPick] = useState<PreviewPick>();
   const [feedbackSending, setFeedbackSending] = useState(false),
     feedbackLock = useRef(false),
     afterFeedback = useRef<(() => void) | undefined>(undefined);
   const panel = useRef<HTMLElement>(null),
     previous = useRef<HTMLElement | null>(null),
-    item = items[index],
     // A design canvas is an ordinary docked preview: half the window beside the chat, or expanded over it.
     modal = expanded || !wide;
   useEffect(() => {
@@ -291,8 +359,13 @@ export function FilePreview({
       localStorage.setItem('aelion-preview-chat-width', String(chatWidth));
     } catch {}
   }, [chatWidth]);
+  const unsaved = Object.entries(edits.drafts)
+    .filter(([, value]) => draftChanged(value))
+    .map(([id]) => id);
+  const sessionState = useRef({ expanded: modal, held: unsaved });
+  sessionState.current = { expanded: modal, held: unsaved };
   useEffect(() => {
-    onSessionChange?.({ items, index, expanded: modal });
+    onSessionChange?.(sessionState.current);
     workbench?.update({
       scope: feedbackScope,
       itemId: item.id,
@@ -300,15 +373,21 @@ export function FilePreview({
       docked: !modal,
       annotations,
     });
-  }, [items, index, modal, feedbackScope?.kind, feedbackScope?.id, onSessionChange, workbench?.update, annotations]);
+  }, [
+    item.id,
+    unsaved.join('|'),
+    modal,
+    feedbackScope?.kind,
+    feedbackScope?.id,
+    onSessionChange,
+    workbench?.update,
+    annotations,
+  ]);
   const draft = edits.drafts[item.id],
     dirty = Boolean(draft && draftChanged(draft));
-  if (previousSource.current !== draft?.content) {
-    previousSource.current = draft?.content;
-    sourceRevision.current++;
-  }
-  const sessionState = useRef({ items, index, expanded: modal });
-  sessionState.current = { items, index, expanded: modal };
+  useEffect(() => {
+    if (draft && !draft.editing) setContentSeq((n) => n + 1);
+  }, [draft?.editing]);
   const rememberAnnotations = useCallback(
     (value: Record<string, PreviewAnnotation[]>) => {
       annotationCache.current = { ...annotationCache.current, ...value };
@@ -331,7 +410,85 @@ export function FilePreview({
     // 选取 picks an element on a page, or a spot or region on a file; 画笔 draws.
     selectTool: AnnotationTool = page ? 'element' : 'rect';
   const segment = draft?.editing ? 'source' : mode === 'edit' ? 'edit' : mode === 'annotate' ? 'annotate' : 'preview';
-  const toolsOpen = !draft?.editing && (mode === 'annotate' || (Boolean(web) && mode === 'edit'));
+  const toolsOpen = !draft?.editing && (mode === 'annotate' || (Boolean(web) && mode === 'edit')),
+    reading = !page && mode === 'browse' && !draft?.editing && !bubble && !feedbackSending,
+    textPick = useTextPick(content, reading),
+    pick = reading ? textPick || cellPick : undefined;
+  /** A comment on what is selected. 让 Bot 改 opens the same bubble and sends it on its own. */
+  const quote = (value: PreviewPick, send: boolean) => {
+    const rect = value.rect(),
+      place = rect && filePins.current?.place(rect);
+    if (!place || annotationsRef.current.length >= 100) return;
+    const mark: PreviewAnnotation = {
+      id: crypto.randomUUID(),
+      type: 'rect',
+      ...place,
+      color: PIN.mine,
+      quote: true,
+      elementText: value.text.slice(0, 1000),
+      ...(value.lines ? { lines: value.lines } : {}),
+      ...(value.cells ? { cells: value.cells } : {}),
+      n: nextPinNumber(annotationsRef.current),
+    };
+    void setAnnotations([...annotationsRef.current, mark]);
+    annotationsRef.current = [...annotationsRef.current, mark];
+    getSelection()?.removeAllRanges();
+    value.clear?.();
+    setCellPick(undefined);
+    setSelectedAnnotationId(mark.id);
+    setBubble(mark.id);
+    setDirect(send ? mark.id : undefined);
+  };
+  // ---------- A newer version on disk ----------
+  const waiting = useRef<'file' | 'around' | undefined>(undefined);
+  const update = async (what: 'file' | 'around') => {
+    const { id, editor } = item;
+    if (what === 'around' && !page) return;
+    // Not from under a comment being written or a message being sent.
+    if (bubbleRef.current || feedbackLock.current) {
+      waiting.current = waiting.current === 'file' ? 'file' : what;
+      return;
+    }
+    const mine = edits.latest(id);
+    if (mine && !mine.loading && what === 'file' && editor) {
+      const disk = await editor.read().catch(() => undefined),
+        now = edits.latest(id);
+      if (itemRef.current.id !== id || !disk || !now) return;
+      // The version on disk is the one just saved from here.
+      if (disk.content === now.baseline) return;
+      if (draftChanged(now)) {
+        setStale(id);
+        return;
+      }
+      edits.drop(id);
+      if (now.editing) void edits.edit(item);
+      // A page shown from its saved draft goes back to the file by itself.
+      if (webRef.current) return;
+    }
+    if (webRef.current?.state.dirty) {
+      setStale(id);
+      return;
+    }
+    if (webRef.current) void webRef.current.reload().catch((error) => setNotice(previewErrorText(error)));
+    else setRefresh((n) => n + 1);
+  };
+  usePreviewWatch(item, (what) => void update(what));
+  useEffect(() => {
+    if (bubble || feedbackSending || !waiting.current) return;
+    const what = waiting.current;
+    waiting.current = undefined;
+    void update(what);
+  }, [bubble, feedbackSending]);
+  const takeNewer = async () => {
+    setStale(undefined);
+    edits.drop(item.id);
+    if (!webRef.current) {
+      setRefresh((n) => n + 1);
+      return;
+    }
+    await webRef.current.discard();
+    await webRef.current?.reload();
+  };
   const chooseSegment = (key: string) => {
     if (key === segment) return;
     setBubble(undefined);
@@ -380,13 +537,16 @@ export function FilePreview({
     ),
     [compare, setCompare] = useState(false),
     comparing = compare && answered && !draft?.editing && mode !== 'edit';
-  const previewKindLabel = item.videoProjectId ? t('视频项目') : t(previewKind(item.name)),
-    directoryBotId = item.workspace?.botId || item.directoryBotId;
+  const directoryBotId = item.workspace?.botId || item.directoryBotId,
+    designRoot = item.workspace?.path.match(/^designers\/[^/]+\/[^/]+(?=\/)/)?.[0],
+    designId = item.designSessionId;
   useEffect(
     () =>
-      registerGuard?.((proceed) => {
-        if (feedbackLock.current) afterFeedback.current = proceed;
-        else request(proceed);
+      registerGuard?.((proceed, sameSession) => {
+        // Drafts stay with the panel; only changes made inside a page are lost when another tab comes to the front.
+        const go = () => request(proceed, sameSession ? [] : undefined);
+        if (feedbackLock.current) afterFeedback.current = go;
+        else go();
       }),
     [registerGuard, edits.request],
   );
@@ -398,7 +558,6 @@ export function FilePreview({
   }, []);
   useLayoutEffect(() => {
     previous.current = document.activeElement as HTMLElement | null;
-    panel.current?.focus({ preventScroll: true });
     return () => {
       queueMicrotask(() => {
         if (!document.querySelector('.fp-panel') && previous.current?.isConnected)
@@ -406,6 +565,14 @@ export function FilePreview({
       });
     };
   }, []);
+  // A file that was just opened takes the keyboard, so Ctrl+F and the arrows are about it — but not away from someone
+  // who is typing while a Bot opens it.
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (panel.current?.contains(active) || (!modal && active?.closest('input,textarea,[contenteditable="true"]')))
+      return;
+    panel.current?.focus({ preventScroll: true });
+  }, [item.id]);
   useLayoutEffect(() => {
     if (modal && !panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true });
   }, [modal]);
@@ -438,6 +605,18 @@ export function FilePreview({
     let live = true;
     const key = (event: KeyboardEvent) => {
       if (!(modal || panel.current?.contains(document.activeElement))) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        openFind();
+        return;
+      }
+      if (event.ctrlKey && event.key === 'Tab' && items.length > 1) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        selectRefTab.current((index + (event.shiftKey ? items.length - 1 : 1)) % items.length);
+        return;
+      }
       const historyAction = previewHistoryShortcut(event),
         editor = webRef.current;
       if (historyAction && editor?.state.mode === 'edit' && !previewTextInput(event)) {
@@ -521,7 +700,7 @@ export function FilePreview({
       if (event.key === 'Escape') {
         if (
           document.querySelector(
-            '.fp-export-menu:popover-open,.fp-open-menu:popover-open,.preview-picker-popover:popover-open',
+            '.fp-export-menu:popover-open,.fp-menu:popover-open,.preview-picker-popover:popover-open',
           )
         )
           return;
@@ -531,19 +710,24 @@ export function FilePreview({
           setBubble(undefined);
           return;
         }
+        if (findOpen && !domPending && !edits.pending) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          setFindOpen(false);
+          return;
+        }
         if (domPending) {
           event.preventDefault();
           if (!domSaving && !webRef.current?.busy) setDomPending(undefined);
           return;
         }
-        if (document.querySelector('.fp-file-select:open')) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         if (edits.pending) {
           if (!edits.saving) edits.cancel();
         } else if (mode === 'annotate') setMode('browse');
         else if (expanded && wide) setExpanded(false);
-        else request(onClose);
+        else request(() => onClose());
       }
     };
     window.addEventListener('keydown', key, true);
@@ -551,7 +735,23 @@ export function FilePreview({
       live = false;
       window.removeEventListener('keydown', key, true);
     };
-  }, [modal, expanded, wide, mode, onClose, edits.pending, edits.saving, draft, domPending, domSaving, item.id, page]);
+  }, [
+    modal,
+    expanded,
+    wide,
+    mode,
+    onClose,
+    edits.pending,
+    edits.saving,
+    draft,
+    domPending,
+    domSaving,
+    item.id,
+    page,
+    findOpen,
+    index,
+    items.length,
+  ]);
   const act = async (task: () => Promise<unknown>, success = '') => {
     setBusy(true);
     setNotice('');
@@ -617,11 +817,27 @@ export function FilePreview({
     const target = previewOpenTarget(item);
     if (target) await act(() => window.aelion.openPreviewFile({ target, action }));
   };
-  const select = (next: number) => {
-    setIndex(next);
+  const tabsChanged = (tabs: Tabs) => {
     setNotice('');
     if (!exportInFlight.current) setExportState(undefined);
-    setRetry(0);
+    onTabs(tabs);
+  };
+  const strip: Tabs = { items: opened, index };
+  const select = (next: number) => {
+    if (next !== index) request(() => tabsChanged({ items: opened, index: next }), []);
+  };
+  const selectRefTab = useRef(select);
+  selectRefTab.current = select;
+  const openInTab = (next: PreviewItem) => request(() => tabsChanged(openTab(strip, next, unsaved)), []);
+  const closeAt = (at: number) => {
+    const { id } = items[at],
+      proceed = () => {
+        edits.drop(id);
+        if (items.length === 1) onClose(true);
+        else tabsChanged(closeTab(strip, at));
+      };
+    if (at === index) request(proceed, [id]);
+    else edits.request(proceed, [id]);
   };
   const openVideoProject = (project: VideoProjectDetail) => {
     const projectItem: PreviewItem = {
@@ -639,25 +855,171 @@ export function FilePreview({
         posterDataUrl: project.posterDataUrl,
       }),
     };
-    const existing = items.findIndex((entry) => entry.id === projectItem.id);
-    if (existing >= 0) {
-      select(existing);
-      return;
-    }
-    setItems([...items, projectItem]);
-    select(items.length);
+    openInTab(projectItem);
   };
-  // Previous / next among the opened files, shown over images. Goes through `request` so unsaved edits are kept.
-  const browsing = items.length > 1 && previewKind(item.name) === '图片' && !draft?.editing,
+  // Previous / next among the pictures opened together, shown over the picture, in the same tab.
+  const siblings = item.siblings || [],
+    at = siblings.findIndex((entry) => entry.id === item.id),
+    browsing = siblings.length > 1 && at >= 0 && previewKind(item.name) === '图片' && !draft?.editing,
     step = (delta: number) => {
-      const next = index + delta;
-      if (next >= 0 && next < items.length) request(() => select(next));
+      const next = siblings[at + delta];
+      if (next) request(() => tabsChanged(turnTab(strip, next)), []);
     };
+  const reload = () =>
+    request(() => {
+      edits.drop(item.id);
+      setStale(undefined);
+      setRetry((value) => value + 1);
+    }, [item.id]);
+  const canvas = Boolean(item.designSessionId && canvasDesignSource(item)),
+    blocked = busy || edits.saving || Boolean(web?.busy) || domSaving,
+    target = previewOpenTarget(item),
+    openWith = (action: PreviewOpenAction | 'save') => request(() => void openPreviewFile(action));
+  const menu: PreviewMenuItem[][] = [
+    [
+      {
+        key: 'find',
+        label: t('查找'),
+        icon: 'search',
+        shortcut: shortcut('F'),
+        disabled: !finder.current,
+        onSelect: openFind,
+      },
+      {
+        key: 'reload',
+        label: t('重新加载'),
+        icon: 'refresh',
+        disabled: busy || edits.saving,
+        onSelect: reload,
+      },
+    ],
+    target && !canvas
+      ? [
+          {
+            key: 'default',
+            label: t('用默认应用打开'),
+            icon: 'external',
+            disabled: blocked,
+            onSelect: () => openWith('default'),
+          },
+          { key: 'choose', label: t('选择其他应用…'), disabled: blocked, onSelect: () => openWith('choose') },
+          { key: 'folder', label: t('打开所在文件夹'), disabled: blocked, onSelect: () => openWith('folder') },
+        ]
+      : [],
+    item.save && !canvas
+      ? [{ key: 'save', label: t('另存为…'), icon: 'save', disabled: blocked, onSelect: () => openWith('save') }]
+      : [],
+  ];
+  const held = Boolean(edits.pending) || Boolean(domPending) || feedbackSending;
+  const findBar = findOpen && (
+    <FindBar
+      find={(query, step) => finder.current?.(query, step)}
+      target={findTarget}
+      found={found}
+      focusSeq={findSeq}
+      onClose={() => {
+        setFindOpen(false);
+        panel.current?.focus({ preventScroll: true });
+      }}
+    />
+  );
+  const commentTools = mode === 'annotate' && toolsOpen && (
+    <>
+      <div className="fp-tools" role="group" aria-label={t('评论工具')}>
+        <button
+          type="button"
+          aria-pressed={tool !== 'pen'}
+          title={(page ? t('点一个元素钉评论，拖动圈出一块区域') : t('点一下钉评论，拖动圈出一块区域')) + ' (C)'}
+          onClick={() => comment(selectTool)}
+        >
+          <PreviewIcon name="comment" />
+          {t('选取')}
+        </button>
+        <button
+          type="button"
+          aria-pressed={tool === 'pen'}
+          title={t('随手画出来，画直线会变成箭头') + ' (P)'}
+          onClick={() => comment('pen')}
+        >
+          <PreviewIcon name="edit" />
+          {t('画笔')}
+        </button>
+      </div>
+      <div className="fp-tools">
+        <button
+          type="button"
+          disabled={web ? !web.state.annotationCanUndo : !annotations.length}
+          title={t('撤销')}
+          aria-label={t('撤销')}
+          onClick={() => {
+            setBubble(undefined);
+            if (web) void web.command({ type: 'annotation-undo' }).catch((error) => setNotice(error.message));
+            else void setAnnotations(annotations.slice(0, -1));
+          }}
+        >
+          <PreviewIcon name="undo" />
+        </button>
+        {web && (
+          <button
+            type="button"
+            disabled={!web.state.annotationCanRedo}
+            title={t('重做')}
+            aria-label={t('重做')}
+            onClick={() => {
+              setBubble(undefined);
+              void web.command({ type: 'annotation-redo' }).catch((error) => setNotice(error.message));
+            }}
+          >
+            <PreviewIcon name="redo" />
+          </button>
+        )}
+      </div>
+    </>
+  );
+  const pageTools = web && mode === 'edit' && toolsOpen && (
+    <div className="fp-tools">
+      <button type="button" onClick={() => web.inspect()}>
+        <PreviewIcon name="outline" />
+        {t('结构')}
+      </button>
+      <button
+        type="button"
+        disabled={web.busy || !web.state.canUndo}
+        title={t('撤销') + ' (' + shortcut('Z') + ')'}
+        aria-label={t('撤销')}
+        onClick={() => void web.command({ type: 'undo' }).catch((e) => setNotice(e.message))}
+      >
+        <PreviewIcon name="undo" />
+      </button>
+      <button
+        type="button"
+        disabled={web.busy || !web.state.canRedo}
+        title={t('重做') + ' (' + shortcut('Shift+Z') + ')'}
+        aria-label={t('重做')}
+        onClick={() => void web.command({ type: 'redo' }).catch((e) => setNotice(e.message))}
+      >
+        <PreviewIcon name="redo" />
+      </button>
+      <button
+        type="button"
+        className="fp-primary"
+        title={web.primaryLabel + ' (' + shortcut('S') + ')'}
+        disabled={!web.state.dirty || web.busy}
+        onClick={() => void web.save()}
+      >
+        {web.primaryLabel}
+      </button>
+    </div>
+  );
   return createPortal(
     <PreviewRuntimeContext.Provider
       value={{
         device: item.deviceFrame === 'phone' ? devicePreset : undefined,
         request,
+        registerFind,
+        found: setFound,
+        pick: setCellPick,
+        contentChanged: () => setContentSeq((n) => n + 1),
         initialAnnotations: annotationCache.current['web:' + item.id],
         rememberAnnotations: (value) => rememberAnnotations({ ['web:' + item.id]: value }),
         mode,
@@ -684,566 +1046,470 @@ export function FilePreview({
         saved: (value) => edits.saved(item, value),
       }}
     >
-      <PreviewLayoutContext.Provider value={true}>
-        <div
-          className={`fp-layer is-immersive ${modal ? 'is-expanded' : 'is-docked'} ${feedbackScope ? 'has-feedback' : ''} ${exportState ? 'has-export-status' : ''}`}
-          data-device={item.deviceFrame || undefined}
-          data-tools={toolsOpen ? 'on' : undefined}
-          data-pair={item.deviceFrame === 'phone' && devicePreset.mirror ? 'on' : undefined}
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && modal && !feedbackLock.current) request(onClose);
+      <div
+        className={`fp-layer is-immersive ${modal ? 'is-expanded' : 'is-docked'} ${feedbackScope ? 'has-feedback' : ''}`}
+        data-device={item.deviceFrame || undefined}
+        data-pair={item.deviceFrame === 'phone' && devicePreset.mirror ? 'on' : undefined}
+      >
+        <section
+          ref={panel}
+          className="fp-panel"
+          data-layout={modal ? 'expanded' : 'docked'}
+          role={modal ? 'dialog' : 'region'}
+          aria-modal={modal || undefined}
+          aria-label={t('预览 {name}', { name: item.name })}
+          tabIndex={-1}
+          onKeyDown={(event) => {
+            const target = event.target as HTMLElement;
+            if (
+              browsing &&
+              (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+              !event.defaultPrevented &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !target.closest('input,textarea,select,[contenteditable],.cm-editor,[role="listbox"],[role="radiogroup"]')
+            ) {
+              // A zoomed image that still scrolls sideways keeps the arrows for panning.
+              const stage = target.closest<HTMLElement>('.fp-image-stage');
+              const pans =
+                stage &&
+                (event.key === 'ArrowLeft'
+                  ? stage.scrollLeft > 0
+                  : stage.scrollLeft + stage.clientWidth < stage.scrollWidth - 1);
+              if (!pans) {
+                event.preventDefault();
+                step(event.key === 'ArrowLeft' ? -1 : 1);
+                return;
+              }
+            }
+            if (event.key !== 'Tab' || !modal || event.defaultPrevented || target.closest('.cm-editor')) return;
+            const controls = Array.from(
+              event.currentTarget.querySelectorAll<HTMLElement>(
+                'button:not(:disabled),input:not(:disabled),textarea:not(:disabled),iframe,select:not(:disabled),[tabindex="0"],a[href]',
+              ),
+            ).filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0);
+            const at = controls.indexOf(document.activeElement as HTMLElement);
+            if (event.shiftKey && at <= 0) {
+              event.preventDefault();
+              controls.at(-1)?.focus();
+            } else if (!event.shiftKey && (at < 0 || at === controls.length - 1)) {
+              event.preventDefault();
+              controls[0]?.focus();
+            }
           }}
         >
-          <section
-            ref={panel}
-            className="fp-panel"
-            data-layout={modal ? 'expanded' : 'docked'}
-            role={modal ? 'dialog' : 'region'}
-            aria-modal={modal || undefined}
-            aria-label={t('预览 {name}', { name: item.name })}
-            tabIndex={-1}
-            onKeyDown={(event) => {
-              const target = event.target as HTMLElement;
-              if (
-                browsing &&
-                (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
-                !event.defaultPrevented &&
-                !event.altKey &&
-                !event.ctrlKey &&
-                !event.metaKey &&
-                !target.closest(
-                  'input,textarea,select,[contenteditable],.cm-editor,[role="listbox"],[role="radiogroup"]',
-                )
-              ) {
-                // A zoomed image that still scrolls sideways keeps the arrows for panning.
-                const stage = target.closest<HTMLElement>('.fp-image-stage');
-                const pans =
-                  stage &&
-                  (event.key === 'ArrowLeft'
-                    ? stage.scrollLeft > 0
-                    : stage.scrollLeft + stage.clientWidth < stage.scrollWidth - 1);
-                if (!pans) {
+          {!modal && (
+            <button
+              className="fp-resize-handle"
+              aria-label={t('调整对话宽度')}
+              onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId))
+                  setChatWidth(Math.max(260, Math.min(innerWidth - 440, event.clientX)));
+              }}
+              onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                   event.preventDefault();
-                  step(event.key === 'ArrowLeft' ? -1 : 1);
-                  return;
+                  setChatWidth((width) =>
+                    Math.max(260, Math.min(innerWidth - 440, width + (event.key === 'ArrowRight' ? 12 : -12))),
+                  );
                 }
-              }
-              if (
-                event.key !== 'Tab' ||
-                !modal ||
-                event.defaultPrevented ||
-                (event.target as HTMLElement).closest('.cm-editor')
-              )
-                return;
-              const controls = Array.from(
-                event.currentTarget.querySelectorAll<HTMLElement>(
-                  'button:not(:disabled),input:not(:disabled),textarea:not(:disabled),iframe,select:not(:disabled),[tabindex="0"],a[href]',
-                ),
-              ).filter((el) => el.getClientRects().length > 0);
-              const at = controls.indexOf(document.activeElement as HTMLElement);
-              if (event.shiftKey && at <= 0) {
-                event.preventDefault();
-                controls.at(-1)?.focus();
-              } else if (!event.shiftKey && (at < 0 || at === controls.length - 1)) {
-                event.preventDefault();
-                controls[0]?.focus();
-              }
-            }}
-          >
-            {!modal && (
+              }}
+            />
+          )}
+          <header className="fp-header" inert={held}>
+            <button
+              type="button"
+              className="fp-directory-toggle"
+              aria-label={directoryOpen ? t('收起文件目录') : t('显示文件目录')}
+              title={t('文件目录')}
+              aria-pressed={directoryOpen}
+              onClick={() => setDirectoryOpen((v) => !v)}
+            >
+              <PreviewIcon name="folder" />
+            </button>
+            <PreviewTabs
+              items={items}
+              index={index}
+              unsaved={(entry) => unsaved.includes(entry.id) || (entry.id === item.id && Boolean(web?.state.dirty))}
+              onSelect={select}
+              onClose={closeAt}
+            />
+            {/* A video project puts its own 预览 · 时间轴 · 批注 here. */}
+            <div className="fp-file-controls-slot" />
+            {!item.videoProjectId && (
+              <div className="fp-mode" role="radiogroup" aria-label={t('预览方式')}>
+                {segments.map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={segment === option.key}
+                    disabled={option.key === 'source' && (draft?.loading || edits.saving)}
+                    onClick={() => chooseSegment(option.key)}
+                  >
+                    {option.label}
+                    {option.key === 'annotate' && pinCount > 0 && (
+                      <span className="fp-mode-count" aria-label={t('{count} 条', { count: pinCount })}>
+                        {pinCount}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="fp-actions">
+              {answered && (
+                <button
+                  type="button"
+                  aria-pressed={comparing}
+                  aria-label={t('对比上一版')}
+                  title={t('对比上一版')}
+                  onClick={() => {
+                    setBubble(undefined);
+                    setCompare((value) => !value);
+                  }}
+                >
+                  <PreviewIcon name="compare" />
+                </button>
+              )}
+              <PreviewMoreMenu groups={menu} />
+              {wide && (
+                <button
+                  type="button"
+                  aria-label={expanded ? t('收回侧栏') : t('展开画布')}
+                  title={expanded ? t('收回侧栏') : t('展开画布')}
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  <PreviewIcon name={expanded ? 'dock' : 'expand'} />
+                </button>
+              )}
               <button
-                className="fp-resize-handle"
-                aria-label={t('调整对话宽度')}
-                onPointerDown={(event) => {
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                }}
-                onPointerMove={(event) => {
-                  if (event.currentTarget.hasPointerCapture(event.pointerId))
-                    setChatWidth(Math.max(260, Math.min(innerWidth - 440, event.clientX)));
-                }}
-                onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
-                onKeyDown={(event) => {
-                  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                    event.preventDefault();
-                    setChatWidth((width) =>
-                      Math.max(260, Math.min(innerWidth - 440, width + (event.key === 'ArrowRight' ? 12 : -12))),
-                    );
-                  }
-                }}
+                type="button"
+                aria-label={t('收起预览')}
+                title={t('收起预览')}
+                onClick={() => request(() => onClose())}
+              >
+                <PreviewIcon name="collapse" />
+              </button>
+            </div>
+          </header>
+          {/* Nothing can float over a web page, so what belongs to it has a row of its own; empty, the row is gone. */}
+          <div className="fp-bar" inert={held}>
+            <div className="fp-web-navigation-slot" />
+            {page && commentTools}
+            {pageTools}
+            {page && !draft?.editing && findBar}
+            {item.deviceFrame === 'phone' && (
+              <PreviewPicker
+                className="fp-device-select"
+                label={t('预览设备')}
+                value={devicePreset.id}
+                onChange={chooseDevice}
+                options={PREVIEW_DEVICE_PRESETS.map((preset) => ({ value: preset.id, label: t(preset.label) }))}
               />
             )}
-            <header className="fp-header" inert={Boolean(edits.pending) || Boolean(domPending) || feedbackSending}>
-              <div className="fp-title" title={previewKindLabel + ' · ' + fileSize(draft?.bytes ?? item.size)}>
-                {items.length > 1 ? (
-                  <PreviewPicker
-                    className="fp-file-select"
-                    label={t('选择预览文件')}
-                    value={String(index)}
-                    onChange={(value) => request(() => select(Number(value)))}
-                    options={items.map((file, i) => ({
-                      value: String(i),
-                      label: file.name + (edits.drafts[file.id] && draftChanged(edits.drafts[file.id]) ? ' •' : ''),
-                    }))}
+            <div className="fp-bar-slot" />
+            {canvas && (
+              <CanvasExportMenu
+                name={item.name}
+                rich
+                exporting={exportState?.phase === 'running'}
+                disabled={blocked}
+                onExport={(format) => request(() => void exportCanvas(format))}
+              />
+            )}
+          </div>
+          {exportState && (
+            <CanvasExportStatus
+              state={exportState}
+              onDismiss={() => setExportState(undefined)}
+              onRetry={
+                exportState.itemId === item.id ? () => request(() => void exportCanvas(exportState.format)) : undefined
+              }
+            />
+          )}
+          {stale === item.id && (
+            <div className="fp-stale" role="status">
+              <span>{t('文件已被改动，你还有未保存的修改')}</span>
+              <button type="button" onClick={() => setStale(undefined)}>
+                {t('继续编辑')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void takeNewer().catch((error) => setNotice(previewErrorText(error)))}
+              >
+                {t('放弃修改并载入')}
+              </button>
+            </div>
+          )}
+          <div className="fp-workspace" inert={held}>
+            {directoryOpen && (
+              <aside className="fp-directory" aria-label={t('文件目录')}>
+                {directoryBotId ? (
+                  <WorkspaceFileTree
+                    botId={directoryBotId}
+                    root={designRoot}
+                    list={designRoot && designId ? () => window.aelion.listDesignWorkspace(designId) : undefined}
+                    activePath={item.workspace?.path || ''}
+                    onOpen={(file) => {
+                      openInTab({
+                        ...workspacePreviewItem(directoryBotId, file),
+                        ...(designRoot && file.path.startsWith(designRoot + '/') ? { designSessionId: designId } : {}),
+                      });
+                      if (!matchMedia('(min-width:700px)').matches) setDirectoryOpen(false);
+                    }}
                   />
                 ) : (
-                  <h2 title={item.name}>
-                    {item.name}
-                    {dirty && <span className="fp-edit-dirty" aria-label={t('未保存')} />}
-                  </h2>
+                  <div className="workspace-file-tree">
+                    <header>
+                      <span>{t('本次文件')}</span>
+                    </header>
+                    <ul className="wft-list">
+                      {(siblings.length ? siblings : [item]).map((file) => (
+                        <li key={file.id}>
+                          <button
+                            type="button"
+                            className={`wft-entry ${file.id === item.id ? 'is-current' : ''}`}
+                            aria-current={file.id === item.id ? 'page' : undefined}
+                            title={file.name}
+                            onClick={() => openInTab({ ...file, siblings: item.siblings })}
+                          >
+                            <FileKindIcon name={file.name} size={15} />
+                            <span className="wft-name">{file.name}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
-              </div>
-              <div className="fp-web-navigation-slot" />
-              <div className="fp-file-controls-slot" />
-              {item.deviceFrame === 'phone' && (
-                <PreviewPicker
-                  className="fp-device-select"
-                  label={t('预览设备')}
-                  value={devicePreset.id}
-                  onChange={chooseDevice}
-                  options={PREVIEW_DEVICE_PRESETS.map((preset) => ({ value: preset.id, label: t(preset.label) }))}
-                />
-              )}
-              {/* A video project puts its own 预览 · 时间轴 · 批注 in the slot above instead. */}
-              {!item.videoProjectId && (
-                <div className="fp-mode" role="radiogroup" aria-label={t('预览方式')}>
-                  {segments.map((option) => (
-                    <button
-                      key={option.key}
-                      type="button"
-                      role="radio"
-                      aria-checked={segment === option.key}
-                      disabled={option.key === 'source' && (draft?.loading || edits.saving)}
-                      onClick={() => chooseSegment(option.key)}
-                    >
-                      {option.label}
-                      {option.key === 'annotate' && pinCount > 0 && (
-                        <span className="fp-mode-count" aria-label={t('{count} 条', { count: pinCount })}>
-                          {pinCount}
-                        </span>
-                      )}
-                    </button>
-                  ))}
+              </aside>
+            )}
+            <div ref={content} className="fp-content" data-compare={comparing ? 'on' : undefined}>
+              {comparing && snapshot && (
+                <div className="fp-compare-before" aria-label={t('上一版')}>
+                  <span className="fp-compare-label">{t('上一版 · 发送评论时')}</span>
+                  <img src={snapshot.image} alt={t('上一版')} />
                 </div>
               )}
-              <div className="fp-tools fp-actions">
-                <button
-                  aria-label={directoryOpen ? t('收起文件目录') : t('显示文件目录')}
-                  title={t('文件目录')}
-                  aria-pressed={directoryOpen}
-                  onClick={() => setDirectoryOpen((v) => !v)}
-                >
-                  <PreviewIcon name="pages" />
-                </button>
-                {answered && (
-                  <button
-                    aria-pressed={comparing}
-                    aria-label={t('对比上一版')}
-                    title={t('对比上一版')}
-                    onClick={() => {
-                      setBubble(undefined);
-                      setCompare((value) => !value);
-                    }}
-                  >
-                    <PreviewIcon name="compare" />
-                  </button>
-                )}
-                <button
-                  className="fp-reload"
-                  onClick={() =>
-                    request(() => {
-                      edits.drop(item.id);
-                      setRetry((value) => value + 1);
-                    }, [item.id])
-                  }
-                  disabled={busy || edits.saving}
-                  aria-label={t('重新加载')}
-                  title={t('重新加载')}
-                >
-                  <PreviewIcon name="refresh" />
-                </button>
-                {item.designSessionId && canvasDesignSource(item) ? (
-                  <CanvasExportMenu
-                    name={item.name}
-                    rich
-                    exporting={exportState?.phase === 'running'}
-                    disabled={busy || edits.saving || Boolean(web?.busy) || domSaving}
-                    onExport={(format) => request(() => void exportCanvas(format))}
-                  />
-                ) : (
-                  (item.save || previewOpenTarget(item)) && (
-                    <PreviewOpenMenu
-                      canOpen={Boolean(previewOpenTarget(item))}
-                      canSave={Boolean(item.save)}
-                      disabled={busy || edits.saving || Boolean(web?.busy) || domSaving}
-                      onAction={(action) => request(() => void openPreviewFile(action))}
+              {draft?.editing ? (
+                draft.loading ? (
+                  <div className="fp-state" role="status">
+                    {t('正在读取完整文件…')}
+                  </div>
+                ) : draft.revision ? (
+                  <Suspense fallback={<div className="fp-state">{t('正在打开编辑器…')}</div>}>
+                    <SourceEditor
+                      key={item.id}
+                      name={item.name}
+                      content={draft.content}
+                      lineSeparator={draft.lineSeparator}
+                      readOnly={draft.saving}
+                      onChange={(text) => edits.change(item.id, text)}
+                      onSave={() => void edits.save(item.id)}
                     />
-                  )
-                )}
-                <span className="fp-action-divider" />
-                {wide && (
-                  <button
-                    aria-label={expanded ? t('收回侧栏') : t('展开画布')}
-                    title={expanded ? t('收回侧栏') : t('展开画布')}
-                    onClick={() => setExpanded(!expanded)}
-                  >
-                    <PreviewIcon name={expanded ? 'dock' : 'expand'} />
-                  </button>
-                )}
-                <button aria-label={t('关闭预览')} title={t('关闭预览')} onClick={() => request(onClose)}>
-                  <PreviewIcon name="close" />
-                </button>
-              </div>
-            </header>
-
-            {toolsOpen && (
-              <div
-                className="fp-workbench-tools"
-                data-tools={mode}
-                inert={Boolean(edits.pending) || Boolean(domPending) || feedbackSending}
-              >
-                {mode === 'annotate' && (
-                  <div className="fp-tool-group" role="group" aria-label={t('评论工具')}>
-                    <button
-                      aria-pressed={tool !== 'pen'}
-                      title={page ? t('点一个元素钉评论，拖动圈出一块区域') : t('点一下钉评论，拖动圈出一块区域')}
-                      onClick={() => comment(selectTool)}
-                    >
-                      <PreviewIcon name="comment" />
-                      {t('选取')}
-                      <kbd>C</kbd>
-                    </button>
-                    <button
-                      aria-pressed={tool === 'pen'}
-                      title={t('随手画出来，画直线会变成箭头')}
-                      onClick={() => comment('pen')}
-                    >
-                      <PreviewIcon name="edit" />
-                      {t('画笔')}
-                      <kbd>P</kbd>
-                    </button>
-                  </div>
-                )}
-                {mode === 'annotate' && (
-                  <div className="fp-tool-group">
-                    <button
-                      disabled={web ? !web.state.annotationCanUndo : !annotations.length}
-                      title={t('撤销')}
-                      aria-label={t('撤销')}
-                      onClick={() => {
-                        setBubble(undefined);
-                        if (web)
-                          void web.command({ type: 'annotation-undo' }).catch((error) => setNotice(error.message));
-                        else void setAnnotations(annotations.slice(0, -1));
-                      }}
-                    >
-                      <PreviewIcon name="left" />
-                    </button>
-                    {web && (
-                      <button
-                        disabled={!web.state.annotationCanRedo}
-                        title={t('重做')}
-                        aria-label={t('重做')}
-                        onClick={() => {
-                          setBubble(undefined);
-                          void web.command({ type: 'annotation-redo' }).catch((error) => setNotice(error.message));
-                        }}
-                      >
-                        <PreviewIcon name="right" />
-                      </button>
-                    )}
-                    <span className="fp-tool-hint">{t('数字键打开对应评论')}</span>
-                  </div>
-                )}
-                {web && mode === 'edit' && (
-                  <div className="fp-tool-group">
-                    <button onClick={() => web.inspect()}>
-                      <PreviewIcon name="pages" />
-                      {t('结构')}
-                    </button>
-                    <button
-                      disabled={web.busy || !web.state.canUndo}
-                      title={t('撤销') + ' (Ctrl+Z)'}
-                      aria-label={t('撤销')}
-                      onClick={() => void web.command({ type: 'undo' }).catch((e) => setNotice(e.message))}
-                    >
-                      <PreviewIcon name="left" />
-                    </button>
-                    <button
-                      disabled={web.busy || !web.state.canRedo}
-                      title={t('重做') + ' (Ctrl+Shift+Z)'}
-                      aria-label={t('重做')}
-                      onClick={() => void web.command({ type: 'redo' }).catch((e) => setNotice(e.message))}
-                    >
-                      <PreviewIcon name="right" />
-                    </button>
-                    <button
-                      className="fp-save-dom"
-                      title={web.primaryLabel + ' (Ctrl+S)'}
-                      disabled={!web.state.dirty || web.busy}
-                      onClick={() => void web.save()}
-                    >
-                      {web.primaryLabel}
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-            {exportState && (
-              <CanvasExportStatus
-                state={exportState}
-                onDismiss={() => setExportState(undefined)}
-                onRetry={
-                  exportState.itemId === item.id
-                    ? () => request(() => void exportCanvas(exportState.format))
-                    : undefined
-                }
-              />
-            )}
-            <div className="fp-workspace" inert={Boolean(edits.pending) || Boolean(domPending) || feedbackSending}>
-              {directoryOpen && (
-                <aside className="fp-directory" aria-label={t('文件目录')}>
-                  {directoryBotId ? (
-                    <WorkspaceFileTree
-                      botId={directoryBotId}
-                      activePath={item.workspace?.path || ''}
-                      onOpen={(file) => {
-                        const root = item.workspace?.path.match(/^(designers\/[^/]+\/[^/]+)\//)?.[1],
-                          next = {
-                            ...workspacePreviewItem(directoryBotId, file),
-                            ...(root && file.path.startsWith(root + '/')
-                              ? { designSessionId: item.designSessionId }
-                              : {}),
-                          },
-                          existing = items.findIndex((value) => value.id === next.id);
-                        if (existing >= 0) select(existing);
-                        else {
-                          setItems([...items, next]);
-                          select(items.length);
-                        }
-                        if (!matchMedia('(min-width:700px)').matches) setDirectoryOpen(false);
-                      }}
-                    />
-                  ) : (
-                    <>
-                      <div className="wft-state">{t('本次文件')}</div>
-                      {items.map((file, i) => (
-                        <button
-                          key={file.id}
-                          className="fp-session-file"
-                          aria-current={i === index ? 'page' : undefined}
-                          onClick={() => select(i)}
-                        >
-                          {file.name}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                </aside>
-              )}
-              <div
-                ref={content}
-                className={`fp-content ${draft ? 'has-editor-session' : ''}`}
-                data-compare={comparing ? 'on' : undefined}
-              >
-                {comparing && snapshot && (
-                  <div className="fp-compare-before" aria-label={t('上一版')}>
-                    <span className="fp-compare-label">{t('上一版 · 发送评论时')}</span>
-                    <img src={snapshot.image} alt={t('上一版')} />
-                  </div>
-                )}
-                {draft?.editing ? (
-                  draft.loading ? (
-                    <div className="fp-state" role="status">
-                      {t('正在读取完整文件…')}
-                    </div>
-                  ) : draft.revision ? (
-                    <Suspense fallback={<div className="fp-state">{t('正在打开编辑器…')}</div>}>
-                      <SourceEditor
-                        key={item.id}
-                        name={item.name}
-                        content={draft.content}
-                        lineSeparator={draft.lineSeparator}
-                        readOnly={draft.saving}
-                        onChange={(text) => edits.change(item.id, text)}
-                        onSave={() => void edits.save(item.id)}
-                      />
-                    </Suspense>
-                  ) : (
-                    <div className="fp-state" role="alert">
-                      {draft.error}
-                    </div>
-                  )
+                  </Suspense>
                 ) : (
-                  <PreviewContent
-                    key={item.id}
-                    item={item}
-                    retry={retry}
-                    override={draft ? editedPreview(item.name, draft) : undefined}
-                  />
-                )}
-                {browsing && (
-                  <div className="fp-gallery" inert={Boolean(edits.pending) || feedbackSending}>
-                    <button
-                      type="button"
-                      className="fp-gallery-step is-previous"
-                      aria-label={t('上一张')}
-                      title={t('上一张') + ' (←)'}
-                      disabled={index === 0}
-                      onClick={() => step(-1)}
-                    >
-                      <PreviewIcon name="left" />
-                    </button>
-                    <button
-                      type="button"
-                      className="fp-gallery-step is-next"
-                      aria-label={t('下一张')}
-                      title={t('下一张') + ' (→)'}
-                      disabled={index === items.length - 1}
-                      onClick={() => step(1)}
-                    >
-                      <PreviewIcon name="right" />
-                    </button>
-                    <span className="fp-gallery-count" aria-live="polite">
-                      {index + 1} / {items.length}
-                    </span>
+                  <div className="fp-state" role="alert">
+                    {draft.error}
                   </div>
-                )}
-                <FileAnnotationLayer
-                  initialCache={annotationCache.current}
-                  onCacheChange={rememberAnnotations}
-                  itemId={item.id}
-                  revision={String(retry) + ':' + sourceRevision.current}
-                  mode={mode}
-                  tool={tool}
-                  onChange={setFileAnnotations}
-                  register={registerFileAnnotations}
-                  selectedAnnotationId={selectedAnnotationId}
-                  onSelectAnnotation={selectAnnotation}
+                )
+              ) : (
+                <PreviewContent
+                  key={item.id}
+                  item={item}
+                  retry={retry}
+                  refresh={refresh}
+                  override={draft ? editedPreview(item.name, draft) : undefined}
                 />
-                {!web && bubbleMark && !feedbackSending && (
-                  <PinBubble key={bubbleMark.id} mark={bubbleMark} index={bubbleIndex} actions={pinActions} />
-                )}
-                {/* Source-editing controls. A page saved from 编辑 also leaves a clean draft behind; it needs no
-                    second save button in the header, so the group shows only with the source open or unsaved. */}
+              )}
+              {browsing && (
+                <div className="fp-gallery" inert={Boolean(edits.pending) || feedbackSending}>
+                  <button
+                    type="button"
+                    className="fp-gallery-step is-previous"
+                    aria-label={t('上一张')}
+                    title={t('上一张') + ' (←)'}
+                    disabled={at === 0}
+                    onClick={() => step(-1)}
+                  >
+                    <PreviewIcon name="left" />
+                  </button>
+                  <button
+                    type="button"
+                    className="fp-gallery-step is-next"
+                    aria-label={t('下一张')}
+                    title={t('下一张') + ' (→)'}
+                    disabled={at === siblings.length - 1}
+                    onClick={() => step(1)}
+                  >
+                    <PreviewIcon name="right" />
+                  </button>
+                  <span className="fp-gallery-count" aria-live="polite">
+                    {at + 1} / {siblings.length}
+                  </span>
+                </div>
+              )}
+              <FileAnnotationLayer
+                initialCache={annotationCache.current}
+                onCacheChange={rememberAnnotations}
+                itemId={item.id}
+                contentSeq={contentSeq}
+                mode={mode}
+                tool={tool}
+                onChange={setFileAnnotations}
+                register={registerFileAnnotations}
+                selectedAnnotationId={selectedAnnotationId}
+                onSelectAnnotation={selectAnnotation}
+              />
+              {pick && (
+                <SelectionBar
+                  pick={pick}
+                  onComment={feedbackScope ? () => quote(pick, false) : undefined}
+                  onAsk={feedbackScope ? () => quote(pick, true) : undefined}
+                  onCopied={() => setNotice(t('已复制'))}
+                />
+              )}
+              {!web && bubbleMark && !feedbackSending && (
+                <PinBubble
+                  key={bubbleMark.id}
+                  mark={bubbleMark}
+                  index={bubbleIndex}
+                  actions={pinActions}
+                  direct={direct === bubbleMark.id}
+                />
+              )}
+              {(!page || draft?.editing) && findBar}
+              {draft?.error && draft.revision && (
+                <div className="fp-edit-banner" role="alert">
+                  {draft.error}
+                </div>
+              )}
+              {/* Everything about the file on screen: its viewer's controls, the comment tools, saving. */}
+              <div className="fp-dock">
+                <div className="fp-dock-slot" />
+                {!page && commentTools}
+                {/* A page saved from 编辑 also leaves a clean draft behind; it needs no second save button, so this
+                    shows only with the source open or unsaved. */}
                 {draft && !draft.loading && draft.revision && (draft.editing || dirty) && (
-                  <PreviewToolbar editing>
-                    <span className="fp-edit-indicator">
+                  <div className="fp-tools fp-saving">
+                    <span className="fp-edit-indicator" data-unsaved={dirty || undefined}>
                       {draft.saving ? t('保存中…') : dirty ? t('未保存修改') : t('已保存')}
                     </span>
-                    <button disabled={draft.saving} onClick={() => void edits.save(item.id, true)}>
+                    <button type="button" disabled={draft.saving} onClick={() => void edits.save(item.id, true)}>
                       {t('另存为')}
                     </button>
                     {item.editor?.write && (
                       <button
-                        className="fp-edit-save"
+                        type="button"
+                        className="fp-primary"
                         disabled={!dirty || draft.saving}
                         onClick={() => void edits.save(item.id)}
                       >
                         {t('保存修改')}
                       </button>
                     )}
-                  </PreviewToolbar>
-                )}
-                {draft?.error && draft.revision && (
-                  <div className="fp-edit-banner" role="alert">
-                    {draft.error}
                   </div>
                 )}
               </div>
+              {(notice || edits.notice) && (
+                <div className="fp-notice" role="status">
+                  {notice || edits.notice}
+                </div>
+              )}
             </div>
-            {(notice || edits.notice) && (
-              <div className="fp-notice" role="status">
-                {notice || edits.notice}
-              </div>
-            )}
-            {feedbackScope && (
-              <div inert={Boolean(edits.pending)}>
-                <PreviewFeedback
-                  scope={feedbackScope}
-                  item={item}
-                  panel={panel}
-                  unsaved={dirty || Boolean(web?.state.dirty)}
-                  annotations={annotations}
-                  selectedAnnotationId={selectedAnnotationId}
-                  onSelectAnnotation={selectAnnotation}
-                  onAnnotationsChange={setAnnotations}
-                  captureState={captureAnnotations}
-                  registerSend={registerFeedbackSend}
-                  composer={modal}
-                  onSent={(pins) => {
-                    if (!web || !pins.length) return;
-                    // Kept to compare with once the Bot has answered.
-                    void web.capture().then((image) => {
-                      if (!image) return;
-                      sentSnapshots.delete(snapshotKey);
-                      sentSnapshots.set(snapshotKey, { image, pins });
-                      while (sentSnapshots.size > 12) sentSnapshots.delete(sentSnapshots.keys().next().value!);
-                    });
-                  }}
-                  onBusy={(value) => {
-                    // Closing the bubble saves what was typed in it before the comments are read.
-                    if (value) setBubble(undefined);
-                    feedbackLock.current = value;
-                    setFeedbackSending(value);
-                    if (!value && afterFeedback.current) {
-                      const next = afterFeedback.current;
-                      afterFeedback.current = undefined;
-                      request(next);
-                    }
-                  }}
-                />
-              </div>
-            )}
-            <Presence>
-              {domPending && (
-                <UnsavedDialog
-                  saveLabel={web?.saveLabel}
-                  count={1}
-                  saving={domSaving || Boolean(web?.busy)}
-                  error={domGuardError}
-                  onCancel={() => setDomPending(undefined)}
-                  onDiscard={() => {
-                    void webRef.current
-                      ?.discard()
-                      .then(() => {
+          </div>
+          {feedbackScope && (
+            <div inert={Boolean(edits.pending)}>
+              <PreviewFeedback
+                scope={feedbackScope}
+                item={item}
+                panel={panel}
+                unsaved={dirty || Boolean(web?.state.dirty)}
+                annotations={annotations}
+                selectedAnnotationId={selectedAnnotationId}
+                onSelectAnnotation={selectAnnotation}
+                onAnnotationsChange={setAnnotations}
+                captureState={captureAnnotations}
+                registerSend={registerFeedbackSend}
+                composer={modal}
+                onSent={(pins) => {
+                  if (!web || !pins.length) return;
+                  // Kept to compare with once the Bot has answered.
+                  void web.capture().then((image) => {
+                    if (!image) return;
+                    sentSnapshots.delete(snapshotKey);
+                    sentSnapshots.set(snapshotKey, { image, pins });
+                    while (sentSnapshots.size > 12) sentSnapshots.delete(sentSnapshots.keys().next().value!);
+                  });
+                }}
+                onBusy={(value) => {
+                  // Closing the bubble saves what was typed in it before the comments are read.
+                  if (value) setBubble(undefined);
+                  feedbackLock.current = value;
+                  setFeedbackSending(value);
+                  if (!value && afterFeedback.current) {
+                    const next = afterFeedback.current;
+                    afterFeedback.current = undefined;
+                    request(next);
+                  }
+                }}
+              />
+            </div>
+          )}
+          <Presence>
+            {domPending && (
+              <UnsavedDialog
+                saveLabel={web?.saveLabel}
+                count={1}
+                saving={domSaving || Boolean(web?.busy)}
+                error={domGuardError}
+                onCancel={() => setDomPending(undefined)}
+                onDiscard={() => {
+                  void webRef.current
+                    ?.discard()
+                    .then(() => {
+                      const proceed = domPending;
+                      setDomPending(undefined);
+                      proceed();
+                    })
+                    .catch((e) => setDomGuardError(e.message));
+                }}
+                onSave={() => {
+                  setDomSaving(true);
+                  void webRef.current
+                    ?.save()
+                    .then((saved) => {
+                      if (saved) {
                         const proceed = domPending;
                         setDomPending(undefined);
                         proceed();
-                      })
-                      .catch((e) => setDomGuardError(e.message));
-                  }}
-                  onSave={() => {
-                    setDomSaving(true);
-                    void webRef.current
-                      ?.save()
-                      .then((saved) => {
-                        if (saved) {
-                          const proceed = domPending;
-                          setDomPending(undefined);
-                          proceed();
-                        } else setDomGuardError(t('修改尚未保存，可以继续编辑或发送给 Bot。'));
-                      })
-                      .catch((e) => setDomGuardError(e.message))
-                      .finally(() => setDomSaving(false));
-                  }}
-                />
-              )}
-            </Presence>
-            <Presence>
-              {edits.pending && (
-                <UnsavedDialog
-                  count={edits.pending.ids.length}
-                  saving={edits.saving}
-                  error={edits.guardError}
-                  onCancel={edits.cancel}
-                  onDiscard={edits.discardAndContinue}
-                  onSave={() => void edits.saveAndContinue()}
-                />
-              )}
-            </Presence>
-          </section>
-        </div>
-      </PreviewLayoutContext.Provider>
+                      } else setDomGuardError(t('修改尚未保存，可以继续编辑或发送给 Bot。'));
+                    })
+                    .catch((e) => setDomGuardError(e.message))
+                    .finally(() => setDomSaving(false));
+                }}
+              />
+            )}
+          </Presence>
+          <Presence>
+            {edits.pending && (
+              <UnsavedDialog
+                count={edits.pending.ids.length}
+                saving={edits.saving}
+                error={edits.guardError}
+                onCancel={edits.cancel}
+                onDiscard={edits.discardAndContinue}
+                onSave={() => void edits.saveAndContinue()}
+              />
+            )}
+          </Presence>
+        </section>
+      </div>
     </PreviewRuntimeContext.Provider>,
     document.body,
   );

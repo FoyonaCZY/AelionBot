@@ -1,12 +1,16 @@
 import { PreviewToolbar } from './PreviewToolbar';
-import { Select } from '../ui/Select';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import { PreviewIcon } from './PreviewIcon';
 import { previewErrorText } from './preview-utils';
 import './pdf-text-layer.css';
-import { useImmersivePreview } from './preview-layout';
+import { usePreviewFind, usePreviewRuntime } from './preview-runtime';
+import { rememberPage, rememberedPage } from './preview-memory';
+import { textIndex, textMatches } from './text-index';
+import { paintMatches } from './use-text-find';
+import { useWheelZoom } from './use-wheel-zoom';
+import { ZoomControl } from './ZoomControl';
 import { usePreviewViewport } from './use-preview-viewport';
 import { useI18n } from '../i18n';
 
@@ -17,12 +21,15 @@ function PdfPage({
   width,
   aspectRatio,
   thumbnail = false,
+  onText,
 }: {
   pdf: PDFDocumentProxy;
   page: number;
   width: number;
   aspectRatio?: number;
   thumbnail?: boolean;
+  /** The words of the page are in place and can be searched. */
+  onText?: (layer: HTMLElement) => void;
 }) {
   const { t } = useI18n();
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -61,6 +68,7 @@ function PdfPage({
           text.current.style.setProperty('--total-scale-factor', String(viewport.scale));
           layer = new TextLayer({ textContentSource: content, container: text.current, viewport });
           await layer.render();
+          if (active && text.current) onText?.(text.current);
         }
       })
       .catch((error) => {
@@ -131,11 +139,21 @@ function Thumbnail({
     </button>
   );
 }
-export default function PdfPreview({ src, name, slides }: { src: string; name: string; slides: boolean }) {
-  const { t } = useI18n();
-  const immersive = useImmersivePreview(),
+export default function PdfPreview({
+  id,
+  src,
+  name,
+  slides,
+}: {
+  id: string;
+  src: string;
+  name: string;
+  slides: boolean;
+}) {
+  const { t } = useI18n(),
+    runtime = usePreviewRuntime(),
     [sizing, setSizing] = useState<'width' | 'fit'>(slides ? 'fit' : 'width');
-  const padding = immersive ? 0 : 24;
+  const padding = 24;
   const [pdf, setPdf] = useState<PDFDocumentProxy>(),
     [error, setError] = useState(''),
     [page, setPage] = useState(1),
@@ -149,11 +167,6 @@ export default function PdfPreview({ src, name, slides }: { src: string; name: s
   useEffect(() => {
     let active = true;
     setError('');
-    setPdf(undefined);
-    setPage(1);
-    setInput('1');
-    setZoom(null);
-    setSizing(slides ? 'fit' : 'width');
     const data = Uint8Array.from(atob(src.slice(src.indexOf(',') + 1)), (c) => c.charCodeAt(0));
     const assets = import.meta.env.DEV ? '/node_modules/pdfjs-dist/' : new URL('./pdf-assets/', document.baseURI).href;
     const task = getDocument({
@@ -168,7 +181,12 @@ export default function PdfPreview({ src, name, slides }: { src: string; name: s
     };
     task.promise
       .then((value) => {
-        if (active) setPdf(value);
+        if (!active) return;
+        // The page it was left on, also when a new version of the file is loaded.
+        const at = Math.min(value.numPages, rememberedPage(id) || 1);
+        setPage(at);
+        setInput(String(at));
+        setPdf(value);
       })
       .catch((error) => {
         if (active) setError(previewErrorText(error));
@@ -196,10 +214,27 @@ export default function PdfPreview({ src, name, slides }: { src: string; name: s
       active = false;
     };
   }, [pdf, page]);
+  // Scrolling on past the end of a page turns it.
+  const fromBelow = useRef(false),
+    turned = useRef(0);
+  const turn = (event: React.WheelEvent<HTMLElement>) => {
+    const el = event.currentTarget,
+      down = event.deltaY > 0;
+    if (!pdf || event.ctrlKey || event.metaKey || Math.abs(event.deltaY) < 4) return;
+    if (down ? el.scrollTop + el.clientHeight < el.scrollHeight - 2 : el.scrollTop > 1) {
+      turned.current = event.timeStamp;
+      return;
+    }
+    if (event.timeStamp - turned.current < 350 || (down ? page === pdf.numPages : page === 1)) return;
+    turned.current = event.timeStamp;
+    fromBelow.current = !down;
+    go(page + (down ? 1 : -1));
+  };
   const go = (value: number) => {
     if (!pdf) return;
     const next = Math.max(1, Math.min(pdf.numPages, Math.trunc(value) || 1));
     setPage(next);
+    rememberPage(id, next);
     setInput(String(next));
     stage.current?.scrollTo(0, 0);
   };
@@ -209,20 +244,70 @@ export default function PdfPreview({ src, name, slides }: { src: string; name: s
     scale = zoom ?? fit,
     width = Math.max(1, pageSize.width * scale),
     canPan = slides && (width > room.width + 1 || pageSize.height * scale > room.height + 1);
-  const presets = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3],
-    zoomValue = zoom === null ? sizing : String(zoom);
-  const chooseZoom = (value: string) => {
-    if (value === 'width' || value === 'fit') {
-      setSizing(value);
-      setZoom(null);
-    } else setZoom(Number(value));
+  useWheelZoom(stage, scale, setZoom, { min: 0.25, max: 4, ready: Boolean(pdf) });
+  // Ctrl+F reads every page once, then goes from match to match across them.
+  const texts = useRef<Promise<string[]>>(undefined),
+    hits = useRef<{ query: string; list: Array<{ page: number; nth: number }>; at: number }>({
+      query: '',
+      list: [],
+      at: -1,
+    }),
+    layer = useRef<HTMLElement>(undefined);
+  useEffect(() => {
+    texts.current = undefined;
+  }, [pdf]);
+  const pageTexts = () =>
+    (texts.current ??= Promise.all(
+      Array.from({ length: pdf!.numPages }, async (_, i) => {
+        const content = await (await pdf!.getPage(i + 1)).getTextContent();
+        return content.items.map((item) => ('str' in item ? item.str + (item.hasEOL ? '\n' : '') : '')).join('');
+      }),
+    ));
+  const paintPage = () => {
+    const { query, list, at } = hits.current;
+    if (!query || !layer.current?.isConnected) {
+      paintMatches([]);
+      return;
+    }
+    const index = textIndex(layer.current),
+      ranges = textMatches(index.text, query).map(({ from, to }) => index.range(from, to));
+    paintMatches(ranges, list[at]?.page === page ? Math.min(list[at].nth, ranges.length - 1) : -1);
   };
+  const paintRef = useRef(paintPage);
+  paintRef.current = paintPage;
+  useEffect(() => () => paintMatches([]), []);
+  usePreviewFind(async (query, step) => {
+    if (!pdf) return;
+    if (!query.trim()) {
+      hits.current = { query: '', list: [], at: -1 };
+      runtime?.found(undefined);
+    } else if (!step || query !== hits.current.query) {
+      hits.current = { query, list: [], at: -1 };
+      const pages = await pageTexts();
+      if (hits.current.query !== query) return;
+      const list = pages.flatMap((text, i) => textMatches(text, query).map((_, nth) => ({ page: i + 1, nth })));
+      hits.current = {
+        query,
+        list,
+        at: Math.max(
+          0,
+          list.findIndex((hit) => hit.page >= page),
+        ),
+      };
+    } else if (hits.current.list.length)
+      hits.current.at = (hits.current.at + step + hits.current.list.length) % hits.current.list.length;
+    const { list, at } = hits.current;
+    if (query.trim()) runtime?.found({ active: list.length ? at + 1 : 0, total: list.length });
+    if (list[at] && list[at].page !== page) go(list[at].page);
+    else paintRef.current();
+  });
   useLayoutEffect(() => {
     const el = stage.current;
     if (el && zoom === null) {
       el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
-      el.scrollTop = 0;
+      el.scrollTop = fromBelow.current ? el.scrollHeight : 0;
     }
+    fromBelow.current = false;
   }, [sizing, zoom, width, page, room.width, room.height]);
   if (error)
     return (
@@ -274,39 +359,21 @@ export default function PdfPreview({ src, name, slides }: { src: string; name: s
             <PreviewIcon name="right" />
           </button>
         </div>
-        <div className="fp-tools">
-          <button
-            aria-label={t('缩小页面')}
-            title={t('缩小')}
-            disabled={scale <= 0.25}
-            onClick={() => setZoom(Math.max(0.25, scale - 0.25))}
-          >
-            <PreviewIcon name="minus" />
-          </button>
-          <Select
-            className="fp-zoom-picker"
-            aria-label={t('显示比例')}
-            value={zoomValue}
-            onChange={(event) => chooseZoom(event.target.value)}
-          >
-            <option value="width">{t('适应宽度')}</option>
-            <option value="fit">{t('整页')}</option>
-            {zoom !== null && !presets.includes(zoom) && <option value={zoom}>{Math.round(zoom * 100)}%</option>}
-            {presets.map((value) => (
-              <option key={value} value={value}>
-                {Math.round(value * 100)}%
-              </option>
-            ))}
-          </Select>
-          <button
-            aria-label={t('放大页面')}
-            title={t('放大')}
-            disabled={scale >= 3}
-            onClick={() => setZoom(Math.min(3, scale + 0.25))}
-          >
-            <PreviewIcon name="plus" />
-          </button>
-        </div>
+        <ZoomControl
+          scale={scale}
+          min={0.25}
+          max={4}
+          fits={[
+            { value: 'width', label: t('适应宽度') },
+            { value: 'fit', label: t('整页') },
+          ]}
+          fit={zoom === null ? sizing : undefined}
+          onZoom={setZoom}
+          onFit={(value) => {
+            setSizing(value as 'width' | 'fit');
+            setZoom(null);
+          }}
+        />
       </PreviewToolbar>
       <div className="fp-pdf-layout">
         {outline && (
@@ -321,6 +388,7 @@ export default function PdfPreview({ src, name, slides }: { src: string; name: s
             ref={stage}
             className={`fp-pdf-stage ${canPan ? 'can-pan' : ''}`}
             tabIndex={0}
+            onWheel={turn}
             onPointerDown={(event) => {
               if (!canPan || event.button !== 0) return;
               event.preventDefault();
@@ -364,7 +432,16 @@ export default function PdfPreview({ src, name, slides }: { src: string; name: s
                 minHeight: Math.max(room.height, pageSize.height * scale) + padding * 2,
               }}
             >
-              <PdfPage pdf={pdf} page={page} width={width} aspectRatio={pageSize.width / pageSize.height} />
+              <PdfPage
+                pdf={pdf}
+                page={page}
+                width={width}
+                aspectRatio={pageSize.width / pageSize.height}
+                onText={(value) => {
+                  layer.current = value;
+                  paintRef.current();
+                }}
+              />
             </div>
           </div>
         </div>

@@ -50,7 +50,11 @@ export function validateAnnotations(value: unknown): PreviewAnnotation[] {
         (typeof raw.timestampSec !== 'number' ||
           !Number.isFinite(raw.timestampSec) ||
           raw.timestampSec < 0 ||
-          raw.timestampSec > 86400 * 7))
+          raw.timestampSec > 86400 * 7)) ||
+      (raw.lines !== undefined &&
+        (![raw.lines?.from, raw.lines?.to].every((n) => Number.isInteger(n) && n >= 1 && n <= 10_000_000) ||
+          raw.lines.to < raw.lines.from)) ||
+      (raw.cells !== undefined && !/^[A-Z]{1,4}\d{1,8}(:[A-Z]{1,4}\d{1,8})?$/.test(raw.cells))
     )
       throw new AppError('preview.annotation_invalid', '标注无效');
     return {
@@ -69,6 +73,9 @@ export function validateAnnotations(value: unknown): PreviewAnnotation[] {
       ...(raw.sourceHeight ? { sourceHeight: raw.sourceHeight } : {}),
       ...(raw.elementLabel ? { elementLabel: raw.elementLabel } : {}),
       ...(raw.elementText ? { elementText: raw.elementText } : {}),
+      ...(raw.quote ? { quote: true as const } : {}),
+      ...(raw.lines ? { lines: { from: raw.lines.from, to: raw.lines.to } } : {}),
+      ...(raw.cells ? { cells: raw.cells } : {}),
       ...(Number.isInteger(raw.page) && raw.page > 0 ? { page: raw.page } : {}),
       ...(raw.timestampSec !== undefined ? { timestampSec: raw.timestampSec } : {}),
       ...(raw.n !== undefined ? { n: raw.n } : {}),
@@ -121,8 +128,11 @@ const TAG_TITLES: Record<string, string> = {
   label: '文字',
 };
 /** "按钮", "标题", "区域": what a pin points at, in a word the person recognises. An i18n key. */
-export function pinTitle(mark: Pick<PreviewAnnotation, 'type' | 'elementLabel' | 'w' | 'h' | 'author'>) {
+export function pinTitle(
+  mark: Pick<PreviewAnnotation, 'type' | 'elementLabel' | 'quote' | 'cells' | 'w' | 'h' | 'author'>,
+) {
   if (mark.author === 'bot') return 'Bot 的说明';
+  if (mark.quote) return mark.cells ? '单元格' : '选中文字';
   if (mark.type === 'element') {
     const tag = mark.elementLabel?.match(/^[a-z][a-z0-9-]*/i)?.[0].toLowerCase() || '';
     // Links styled as buttons are buttons to the person looking at them.
@@ -283,13 +293,21 @@ export function annotationContext(
         ? 'element'
         : '元素'
       : a.type === 'rect'
-        ? (a.w || 0) > 0 || (a.h || 0) > 0
-          ? en
-            ? 'region'
-            : '区域'
-          : en
-            ? 'point'
-            : '位置'
+        ? a.quote
+          ? a.cells
+            ? en
+              ? 'cells'
+              : '单元格'
+            : en
+              ? 'selected text'
+              : '选中文字'
+          : (a.w || 0) > 0 || (a.h || 0) > 0
+            ? en
+              ? 'region'
+              : '区域'
+            : en
+              ? 'point'
+              : '位置'
         : a.type === 'arrow'
           ? en
             ? 'arrow'
@@ -307,6 +325,8 @@ export function annotationContext(
       const lines = [
         `#${pinNumber(a, i)} ${kind(a)}${a.elementLabel ? ' ' + clean(a.elementLabel) : ''}${a.elementText ? (en ? ` "${clean(a.elementText).slice(0, 200)}"` : `「${clean(a.elementText).slice(0, 200)}」`) : ''}`,
       ];
+      if (a.quote && clean(a.elementText || '').length > 200)
+        lines.push(field('原文', 'Full text') + clean(a.elementText!));
       if (a.author === 'bot' && a.botNote) lines.push(field('你钉的说明', 'Your note') + clean(a.botNote));
       if (a.text?.trim())
         lines.push(
@@ -316,6 +336,12 @@ export function annotationContext(
         a.selector && clean(a.selector),
         a.designId && 'data-design-id=' + a.designId,
         a.page && (en ? 'page ' + a.page : '第 ' + a.page + ' 页'),
+        a.lines &&
+          (en
+            ? (a.lines.from === a.lines.to ? 'line ' : 'lines ') +
+              (a.lines.from === a.lines.to ? a.lines.from : a.lines.from + '–' + a.lines.to)
+            : '第 ' + (a.lines.from === a.lines.to ? a.lines.from : a.lines.from + '–' + a.lines.to) + ' 行'),
+        a.cells && (en ? 'cells ' : '单元格 ') + a.cells,
         a.timestampSec !== undefined &&
           (en ? 'time ' + formatPinTimestamp(a.timestampSec) : '时间点 ' + formatPinTimestamp(a.timestampSec)),
       ].filter(Boolean);

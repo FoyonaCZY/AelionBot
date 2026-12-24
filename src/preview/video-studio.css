@@ -44,6 +44,10 @@
   min-width: min-content;
   overflow: visible;
 }
+.fp-header:has(.vs-head) > .fp-tabs {
+  flex: 0 1 auto;
+  max-width: 34%;
+}
 .fp-header:has(.vs-head),
 .vs-topbar {
   container: vs-head / inline-size;

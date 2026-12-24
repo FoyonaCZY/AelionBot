@@ -56,10 +56,6 @@
 :is(.modal-backdrop, .mcp-snippet-backdrop, .peer-chat-layer, .fp-unsaved-backdrop, .gg-dialog, .gp-dialog) {
   -webkit-app-region: no-drag;
 }
-/* Beside a docked preview the whole 52 px band above the cards is free to move the window by. */
-body:has(.fp-panel[data-layout='docked']) .window-drag-strip {
-  height: 52px;
-}
 body:has(.fp-panel[data-layout='expanded']) .window-drag-strip {
   display: none;
 }

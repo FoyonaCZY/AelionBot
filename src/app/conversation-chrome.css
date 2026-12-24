@@ -47,23 +47,4 @@
   body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] > .conversation {
     --conversation-caption-space: 0px;
   }
-  body:has(.fp-panel[data-layout='docked'])
-    .app-shell[data-page='chat']
-    > .conversation
-    :is(.chat-header, .designer-header) {
-    height: 40px;
-    min-height: 40px;
-    padding: 0 12px;
-    gap: 8px;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .designer-task-top {
-    padding: 0;
-    border: 0;
-    gap: 6px;
-  }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .designer-task-top > button {
-    font-size: var(--text-micro);
-    min-height: 23px;
-    padding: 2px 5px;
-  }
 }

@@ -49,7 +49,7 @@ export function formatShortDuration(sec: number) {
     ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
     : `${m}:${String(s).padStart(2, '0')}`;
 }
-export function csvRows(text: string) {
+export function csvRows(text: string, separator = ',') {
   const rows: string[][] = [];
   let row: string[] = [],
     cell = '',
@@ -61,7 +61,7 @@ export function csvRows(text: string) {
         cell += '"';
         i++;
       } else quoted = !quoted;
-    } else if (c === ',' && !quoted) {
+    } else if (c === separator && !quoted) {
       row.push(cell);
       cell = '';
     } else if (c === '\n' && !quoted) {

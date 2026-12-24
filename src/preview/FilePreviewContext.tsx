@@ -5,6 +5,7 @@ import type { PreviewAnnotation } from '../../shared/types/preview-editor-types'
 import type { AttachmentScope } from '../../shared/types/attachment-types';
 import type { ArtifactPreview } from '../../shared/types/core';
 import { FilePreview } from './FilePreview';
+import { openTab, type PreviewTabs } from './preview-tabs';
 import {
   WorkbenchContext,
   type PreviewWorkbenchInfo,
@@ -18,6 +19,8 @@ export interface PreviewItem {
   id: string;
   name: string;
   size: number;
+  /** The files it was opened among, such as the pictures of one message: arrows go through them in the same tab. */
+  siblings?: PreviewItem[];
   workspace?: { botId: string; path: string };
   directoryBotId?: string;
   load: () => Promise<ArtifactPreview>;
@@ -30,7 +33,8 @@ export interface PreviewItem {
     ) => Promise<import('../../shared/chat/editable-text').EditableText>;
   };
 }
-export type PreviewGuard = (proceed: () => void) => void;
+/** `sameSession` when the panel stays: drafts stay with it, and only changes inside a web page would be lost. */
+export type PreviewGuard = (proceed: () => void, sameSession?: boolean) => void;
 export type RegisterPreviewGuard = (guard: PreviewGuard) => () => void;
 interface PreviewOptions {
   expanded?: boolean;
@@ -53,11 +57,11 @@ function withBotPins(cache: PinCache = {}, itemId: string, marks: PreviewAnnotat
   const numbered = marks.map((mark) => ({ ...mark, n: next++ }));
   return { ...cache, [web]: [...(cache[web] || []), ...numbered], [pending]: [...(cache[pending] || []), ...numbered] };
 }
-interface Session {
+interface Session extends PreviewTabs {
   closed?: boolean;
+  /** Rises when an open panel is asked to fill the window. */
+  expandSeq?: number;
   annotationCache?: PinCache;
-  items: PreviewItem[];
-  index: number;
   expanded?: boolean;
   scope?: AttachmentScope;
   generation: number;
@@ -88,7 +92,9 @@ export function useFilePreview() {
 }
 export function FilePreviewProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session>(),
-    [info, setInfo] = useState<PreviewWorkbenchInfo>();
+    [info, setInfo] = useState<PreviewWorkbenchInfo>(),
+    // How many tabs wait behind a closed preview in the conversation on screen.
+    [kept, setKept] = useState(0);
   const generation = useRef(0),
     guard = useRef<PreviewGuard | undefined>(undefined),
     current = useRef<Session | undefined>(undefined),
@@ -97,10 +103,13 @@ export function FilePreviewProvider({ children }: { children: ReactNode }) {
     sender = useRef<((input: PreviewChatInput) => Promise<unknown>) | undefined>(undefined),
     marks = useRef<PreviewAnnotationControls | undefined>(undefined);
   current.current = session;
+  /** Puts another session on screen, or none: the panel is built again. */
   const show = (next?: Session) => {
     const apply = () => {
       setInfo(undefined);
       setSession(next ? { ...next, generation: ++generation.current } : undefined);
+      const waiting = next ? undefined : cache.current.get(activeScope.current);
+      setKept(waiting?.closed ? waiting.items.length : 0);
     };
     const transition = (document as ViewTransitionDocument).startViewTransition;
     // Only opening or closing the panel changes the layout. Switching Bots or pages with no preview on either side
@@ -111,8 +120,17 @@ export function FilePreviewProvider({ children }: { children: ReactNode }) {
     }
     transition.call(document, () => flushSync(apply));
   };
-  const navigate = useCallback((action: () => void) => {
-    if (guard.current) guard.current(action);
+  /** Changes the tabs of the session on screen; the panel stays, with what is typed in it. */
+  const setTabs = useCallback((tabs: PreviewTabs, expanded?: boolean) => {
+    const live = current.current;
+    if (!live) return;
+    const next = { ...live, ...tabs, ...(expanded ? { expanded: true, expandSeq: (live.expandSeq || 0) + 1 } : {}) };
+    current.current = next;
+    cache.current.set(scopeKey(next.scope), next);
+    setSession(next);
+  }, []);
+  const navigate = useCallback((action: () => void, sameSession = false) => {
+    if (guard.current) guard.current(action, sameSession);
     else action();
   }, []);
   const activate = useCallback((scope?: AttachmentScope) => {
@@ -123,9 +141,21 @@ export function FilePreviewProvider({ children }: { children: ReactNode }) {
     const saved = key ? cache.current.get(key) : undefined;
     show(saved?.closed ? undefined : saved);
   }, []);
-  const close = useCallback(() => {
-    if (current.current) cache.current.set(scopeKey(current.current.scope), { ...current.current, closed: true });
+  const close = useCallback((forget = false) => {
+    if (current.current)
+      cache.current.set(scopeKey(current.current.scope), {
+        ...current.current,
+        closed: true,
+        ...(forget ? { items: [], index: 0 } : {}),
+      });
     show();
+  }, []);
+  const reopen = useCallback(() => {
+    const saved = cache.current.get(activeScope.current);
+    if (!saved?.closed || !saved.items.length) return;
+    const next = { ...saved, closed: false, expanded: false };
+    cache.current.set(activeScope.current, next);
+    show(next);
   }, []);
   const registerGuard = useCallback<RegisterPreviewGuard>((value) => {
     guard.current = value;
@@ -167,53 +197,76 @@ export function FilePreviewProvider({ children }: { children: ReactNode }) {
       setInfo((previous) => (JSON.stringify(previous) === JSON.stringify(value) ? previous : value)),
     [],
   );
-  const remember = useCallback(
-    (value: {
-      annotationCache?: Record<string, import('../../shared/types/preview-editor-types').PreviewAnnotation[]>;
-      items: PreviewItem[];
-      index: number;
-      expanded: boolean;
-    }) => {
-      if (current.current) {
-        Object.assign(current.current, value);
-        cache.current.set(scopeKey(current.current.scope), current.current);
+  // Tabs with unsaved text; a full strip closes others first.
+  const held = useRef<string[]>([]);
+  const remember = useCallback((value: { annotationCache?: PinCache; expanded: boolean; held: string[] }) => {
+    if (current.current) {
+      held.current = value.held;
+      Object.assign(current.current, {
+        expanded: value.expanded,
+        ...(value.annotationCache ? { annotationCache: value.annotationCache } : {}),
+      });
+      cache.current.set(scopeKey(current.current.scope), current.current);
+    }
+  }, []);
+  const open = useCallback((items: PreviewItem[], index = 0, options?: PreviewOptions) => {
+    const picked = items[index];
+    if (!picked) return;
+    const item = items.length > 1 ? { ...picked, siblings: items } : picked,
+      key = scopeKey(options?.scope || undefined),
+      marked = Boolean(options?.marks?.length),
+      // A Bot's pins are read when the panel is built, so they need a new one.
+      same = Boolean(current.current) && scopeKey(current.current!.scope) === key && !marked;
+    navigate(() => {
+      const saved = cache.current.get(key),
+        tabs = openTab(saved, item, same ? held.current : []);
+      if (same && current.current) {
+        setTabs(tabs, options?.expanded);
+        return;
       }
-    },
-    [],
-  );
+      const next: Session = {
+        annotationCache: marked
+          ? withBotPins(saved?.annotationCache, item.id, options!.marks!)
+          : saved?.annotationCache,
+        closed: false,
+        ...tabs,
+        expanded: options?.expanded,
+        scope: options?.scope || undefined,
+        generation: ++generation.current,
+      };
+      cache.current.set(key, next);
+      show(next);
+    }, same);
+  }, []);
   return (
     <WorkbenchContext.Provider
-      value={{ info, activate, navigate, close, update, registerSender, send, registerAnnotations, annotations }}
+      value={{
+        info,
+        kept,
+        reopen,
+        activate,
+        navigate,
+        close,
+        update,
+        registerSender,
+        send,
+        registerAnnotations,
+        annotations,
+      }}
     >
-      <Context.Provider
-        value={(items, index = 0, options) =>
-          navigate(() => {
-            const saved = cache.current.get(scopeKey(options?.scope || undefined))?.annotationCache,
-              next: Session = {
-                annotationCache:
-                  options?.marks?.length && items[index] ? withBotPins(saved, items[index].id, options.marks) : saved,
-                closed: false,
-                items,
-                index,
-                expanded: options?.expanded,
-                scope: options?.scope || undefined,
-                generation: ++generation.current,
-              };
-            cache.current.set(scopeKey(next.scope), next);
-            show(next);
-          })
-        }
-      >
+      <Context.Provider value={open}>
         {children}
         {session && (
           <ScopeContext.Provider value={session.scope}>
             <FilePreview
               key={session.generation}
               initialExpanded={session.expanded}
+              expandSeq={session.expandSeq}
               feedbackScope={session.scope}
               initialAnnotations={session.annotationCache}
               items={session.items}
-              initialIndex={session.index}
+              index={session.index}
+              onTabs={setTabs}
               registerGuard={registerGuard}
               onClose={close}
               onSessionChange={remember}

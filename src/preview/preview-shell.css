@@ -1,483 +1,783 @@
 /*
- * Preview shell, shared by docked previews, the designer canvas and the expanded view.
- * One header row, colours from the app theme (light-dark), and nothing floats over the native web surface:
- * the tool band and the caption strip take their own space above and below it.
+ * The preview panel's frame, shared by the docked panel and the one that fills the window. A plain column: the header
+ * with the tabs, a row for what belongs to a web page, then the content. Nothing is placed from measured heights, so a
+ * row can come and go without anything else knowing.
+ *
+ * Over the content float the dock (the viewer's controls, at the foot), the find bar and the selection bar. A web page
+ * is a native view drawn above the app, so for one of those the same controls sit in .fp-bar instead.
+ *
+ * --pv-* are names for the app's colours in this area; what a viewer draws is in file-preview.css.
  */
-.fp-layer.is-immersive {
-  --pv-bg: light-dark(#fff, #212121);
-  --pv-stage: light-dark(#f3f3f3, #1b1b1b);
-  --pv-dot: light-dark(#dedede, #2f2f2f);
+.fp-layer {
+  --pv-bg: light-dark(#fff, #232325);
+  --pv-stage: light-dark(#f4f4f5, #1b1b1d);
+  --pv-dot: light-dark(#dedee0, #303033);
   --pv-line: var(--surface-line);
-  --pv-soft: light-dark(#f2f2f2, #2c2c2c);
-  --pv-hover: light-dark(#f0f0f0, #333333);
-  --pv-raised: light-dark(#fff, #3c3c3c);
-  --pv-ink: light-dark(#373737, #dfdfdf);
-  --pv-title: light-dark(#262626, #f1f1f1);
-  --pv-muted: light-dark(#74777b, #ababab);
-  --pv-accent: light-dark(#999999, #a4bee0);
-  --pv-accent-soft: light-dark(#eaf0f7, #373737);
-  --pv-accent-ink: light-dark(#777777, #c7d8ef);
-  --fp-canvas: var(--pv-stage);
-  --fp-ink: var(--pv-ink);
-  --fp-muted: var(--pv-muted);
-  --fp-header-height: 48px;
-  --fp-tools-height: 0px;
+  --pv-soft: var(--ctl-track, light-dark(#f1f1f2, #2c2c2f));
+  --pv-hover: var(--surface-hover);
+  --pv-raised: var(--ctl-raised);
+  --pv-ink: var(--text-ink);
+  --pv-title: var(--text-ink);
+  --pv-muted: var(--text-muted);
+  --pv-accent: light-dark(#5c8fd0, #86aede);
+  /* Room the native window buttons take from the header's end. */
+  --fp-caption: max(138px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+  --fp-lights: 0px;
+  position: fixed;
+  z-index: 190;
+  color: var(--pv-ink);
+  font: var(--weight-body) var(--text-control) / 1.5 var(--font-ui);
+  -webkit-app-region: no-drag;
 }
-.fp-layer.is-immersive[data-tools='on'] {
-  --fp-tools-height: 50px;
+body:has(.app-shell[data-platform='darwin']) .fp-layer {
+  --fp-caption: 0px;
 }
-.fp-layer.is-immersive .fp-panel {
-  background: var(--pv-stage);
+body:has(.app-shell[data-platform='darwin']) .fp-layer.is-expanded {
+  --fp-lights: 72px;
 }
-.fp-layer.is-immersive .fp-workspace,
-.fp-layer.is-immersive .fp-content {
-  background: var(--pv-stage);
+.fp-layer.is-expanded {
+  inset: 0;
+}
+/* Docked, the preview is the sheet and the chat stands beside it on the frame (preview-workbench.css). */
+.fp-layer.is-docked {
+  z-index: 40;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: var(--preview-chat-width, 344px);
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+  /* On the layer, not on the panel that clips itself to the corners: together they cost the panel its ClearType. */
+  box-shadow:
+    0 0 0 0.5px var(--hairline),
+    -6px 0 24px -12px light-dark(rgba(28, 32, 54, 0.16), rgba(0, 0, 0, 0.6));
+}
+.fp-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  outline: 0;
+  background: var(--pv-bg);
+}
+.fp-layer.is-docked .fp-panel {
+  overflow: clip;
+  border-radius: inherit;
+}
+.fp-resize-handle {
+  position: absolute;
+  z-index: 30;
+  top: 24px;
+  bottom: 24px;
+  left: 0;
+  width: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+}
+.fp-resize-handle::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  background: var(--pv-accent);
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+.fp-resize-handle:is(:hover, :focus-visible, :active)::after {
+  opacity: 0.55;
+}
+.fp-resize-handle:focus-visible {
+  outline: none;
 }
 
-/* ---------- header: one row ---------- */
-.fp-layer.is-immersive .fp-header {
-  padding: var(--fp-top-inset, 0px) 10px 0 12px;
-  gap: 4px;
+/* ---------- Header: the tabs, how to look at the file, and what to do with the panel ---------- */
+.fp-header {
+  display: flex;
   align-items: center;
-  background: var(--pv-bg);
+  flex: none;
+  gap: 6px;
+  height: 46px;
+  padding: 0 calc(8px + var(--fp-caption)) 0 calc(8px + var(--fp-lights));
   border-bottom: 1px solid var(--pv-line);
-  pointer-events: auto;
+  background: var(--pv-bg);
+  -webkit-app-region: drag;
 }
-.fp-layer.is-immersive :is(.fp-title, .fp-actions) {
-  background: transparent;
+.fp-header > :is(button, .fp-tabs > *, .fp-mode, .fp-actions, .fp-file-controls-slot),
+.fp-header .fp-tab {
+  -webkit-app-region: no-drag;
+}
+/* A dialog over the panel has the whole window, the top edge included. */
+body:has(dialog[open], .modal-backdrop, .group-editor-layer, .scheduled-layer, .plugins-layer, .peer-chat-layer)
+  .fp-header {
+  -webkit-app-region: no-drag;
+}
+/* Every plain button of the panel: header, dock, find bar and web row. */
+:root
+  .fp-layer
+  :is(
+    .fp-header > button,
+    .fp-actions button,
+    .fp-bar .web-preview-nav button,
+    .fp-widths button,
+    .fp-tools button,
+    .fp-find button
+  ) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 5px;
+  min-width: var(--size-sm);
+  height: var(--size-sm);
+  padding: 0 6px;
   border: 0;
-  box-shadow: none;
-  color: var(--pv-ink);
-  color-scheme: inherit;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--pv-muted);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
 }
-.fp-layer.is-immersive .fp-title {
-  min-height: 32px;
-  padding: 0 2px;
-  max-width: 50%;
-}
-.fp-layer.is-immersive .fp-title h2 {
-  color: var(--pv-title);
-  font-weight: var(--weight-heading);
-}
-.fp-layer.is-immersive .fp-title .fp-file-select {
-  color: var(--pv-title);
-  font-weight: var(--weight-heading);
-  color-scheme: inherit;
-}
-.fp-layer.is-immersive .fp-title .fp-file-select:hover,
-.fp-layer.is-immersive .fp-title .fp-file-select:open {
-  background-color: var(--pv-hover);
-}
-.fp-layer.is-immersive .fp-title .fp-file-select::picker(select) {
-  background: var(--pv-bg);
-  color: var(--pv-ink);
-  border-color: var(--pv-line);
-  color-scheme: inherit;
-}
-.fp-layer.is-immersive .fp-title .fp-file-select option {
-  color: var(--pv-ink);
-  background: var(--pv-bg);
-}
-.fp-layer.is-immersive .fp-title .fp-file-select option:hover,
-.fp-layer.is-immersive .fp-title .fp-file-select option:checked {
+:root
+  .fp-layer
+  :is(
+    .fp-header > button,
+    .fp-actions button,
+    .fp-bar .web-preview-nav button,
+    .fp-widths button,
+    .fp-tools button,
+    .fp-find button
+  ):is(:hover:not(:disabled), [aria-pressed='true'], [aria-expanded='true']) {
   background: var(--pv-hover);
   color: var(--pv-title);
 }
-.fp-layer.is-immersive .fp-actions {
-  margin-left: 0;
-  padding: 0;
+:root .fp-layer :is(.fp-header, .fp-bar, .fp-dock, .fp-find) button:disabled {
+  opacity: 0.38;
+}
+:root .fp-layer :is(.fp-header, .fp-bar, .fp-dock, .fp-find) button:focus-visible {
+  outline: 2px solid var(--ctl-accent-ring);
+  outline-offset: -1px;
+}
+.fp-layer :is(.fp-header, .fp-bar, .fp-dock, .fp-find, .fp-pick, .fp-menu) button > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.fp-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
   gap: 2px;
 }
-.fp-layer.is-immersive .fp-tools button,
-.fp-layer.is-immersive .fp-actions button {
-  min-width: 30px;
-  min-height: 30px;
+.fp-tabs {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  gap: 2px;
+  min-width: 60px;
+  height: 100%;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.fp-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  /* Crowded, a tab shrinks to its icon. */
+  min-width: 52px;
+  max-width: 200px;
   height: 30px;
-  padding: 5px;
   border-radius: var(--radius-sm);
   color: var(--pv-muted);
+  transition: color var(--motion-fast);
 }
-.fp-layer.is-immersive .fp-tools button:hover,
-.fp-layer.is-immersive .fp-actions button:hover {
+.fp-tab.selected {
+  flex-shrink: 0;
+  max-width: min(200px, 100%);
+  color: var(--pv-title);
+}
+.fp-tab:not(.selected):hover {
   background: var(--pv-hover);
   color: var(--pv-title);
 }
-.fp-layer.is-immersive .fp-tools button[aria-pressed='true'] {
-  background: var(--pv-hover);
-  color: var(--pv-title);
+.fp-tab > [role='tab'] {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 12px 0 9px;
+  border-radius: inherit;
+  color: inherit;
+  font-size: var(--text-caption);
 }
-.fp-layer.is-immersive .fp-tools button:focus-visible,
-.fp-layer.is-immersive .fp-actions button:focus-visible,
-.fp-layer.is-immersive .fp-mode button:focus-visible {
+.fp-tab > [role='tab'] > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-tab > [role='tab']:focus-visible {
   outline: 2px solid var(--ctl-accent-ring);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
-.fp-layer.is-immersive .fp-action-divider {
-  width: 1px;
-  height: 18px;
-  margin: 0 4px;
-  background: var(--pv-line);
-  border: 0;
-}
-.fp-layer.is-immersive .fp-file-controls-slot {
+.fp-tab-unsaved {
   flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pv-accent);
 }
-.fp-layer.is-immersive .fp-file-controls-slot :is(.fp-toolbar, .fp-edit-toolbar) {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  color: var(--pv-ink);
-  color-scheme: inherit;
+.fp-tab-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-right: 5px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  color: inherit;
+  opacity: 0;
+  transition: opacity var(--motion-fast);
 }
-.fp-layer.is-immersive .fp-zoom-picker {
-  background-color: var(--pv-soft);
-  border-color: transparent;
-  color: var(--pv-ink);
-  color-scheme: inherit;
+:root .fp-layer .fp-tab-close > svg {
+  width: 12px;
+  height: 12px;
 }
-.fp-layer.is-immersive .fp-zoom-picker:hover {
-  background-color: var(--pv-hover);
+.fp-tab:is(:hover, .selected, :focus-within) > .fp-tab-close {
+  opacity: 0.65;
 }
-.fp-layer.is-immersive .fp-zoom-picker::picker(select),
-.fp-layer.is-immersive .fp-zoom-picker option {
-  background: var(--pv-bg);
-  color: var(--pv-ink);
+/* Only the tab in front keeps room for it; on the others it appears over the end of the name. */
+.fp-tab.selected > [role='tab'] {
+  padding-right: 4px;
 }
-.fp-layer.is-immersive .fp-zoom-picker option:checked,
-.fp-layer.is-immersive .fp-zoom-picker option:hover {
+.fp-tab:not(.selected) > .fp-tab-close {
+  position: absolute;
+  right: 0;
+  background: var(--pv-soft);
+}
+.fp-tab:not(.selected):is(:hover, :focus-within) > .fp-tab-close {
+  opacity: 1;
+}
+.fp-tab > .fp-tab-close:hover {
   background: var(--pv-hover);
+  opacity: 1;
 }
 
-/* The mode segment: 预览 · 源码 · 编辑 · 标注. Without a web address bar it pushes the actions right. */
-.fp-mode {
+/* How the file is shown: 预览 · 编辑 · 评论. The capsule behind the choice slides (materials.css). */
+.fp-mode,
+.fp-widths {
   display: flex;
   flex: none;
   gap: 2px;
   padding: 2px;
-  margin: 0 4px 0 auto;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--pv-soft);
 }
-.fp-layer:has(.web-preview) .fp-mode {
-  margin-left: 4px;
-}
 .fp-mode button {
+  display: inline-flex;
+  align-items: center;
   height: 26px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-caption);
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
   color: var(--pv-muted);
+  font-size: var(--text-caption);
   white-space: nowrap;
+  transition: color var(--motion-fast);
 }
-.fp-mode button:hover:not([aria-checked='true']) {
+.fp-mode button:is(:hover, [aria-checked='true']) {
   color: var(--pv-title);
-}
-.fp-mode button[aria-checked='true'] {
-  background: var(--pv-raised);
-  color: var(--pv-title);
-  font-weight: var(--weight-heading);
-  box-shadow: 0 1px 2px #0000000f;
 }
 .fp-mode button:disabled {
   opacity: 0.45;
 }
-
-/* ---------- web address bar ---------- */
-.fp-layer.is-immersive:has(.web-preview) .fp-header {
-  background: var(--pv-bg);
-  border-bottom-color: var(--pv-line);
-}
-.fp-layer.is-immersive .web-preview-nav {
-  gap: 2px;
-}
-.fp-layer.is-immersive .web-preview-nav button {
-  color: var(--pv-muted);
-  border-radius: var(--radius-sm);
-}
-.fp-layer.is-immersive .web-preview-nav button:hover {
-  background: var(--pv-hover);
-  color: var(--pv-title);
-}
-.fp-layer.is-immersive .web-preview-nav input,
-.fp-layer.is-immersive .web-preview-document {
-  height: 28px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: var(--pv-soft);
-  color: var(--pv-ink);
-  color-scheme: inherit;
-}
-.fp-layer.is-immersive .web-preview-nav input:focus {
-  background: var(--pv-bg);
-  outline: 2px solid var(--ctl-accent-ring);
-}
-.fp-layer.is-immersive .web-preview {
-  background: var(--pv-stage);
-  color: var(--pv-ink);
-  color-scheme: inherit;
-}
-.fp-layer.is-immersive .web-preview-surface {
-  background: var(--pv-stage);
-}
-.fp-layer.is-immersive[data-device] .web-preview-surface {
-  background-color: var(--pv-stage);
-  background-image: radial-gradient(var(--pv-dot) 1px, transparent 1px);
-  background-size: 18px 18px;
-}
-
-/* ---------- tool band: only while annotating or editing a web page ---------- */
-.fp-layer.is-immersive .fp-workbench-tools {
-  left: 50%;
-  right: auto;
-  top: calc(var(--fp-top-inset, 0px) + var(--fp-header-height) + 8px);
-  height: 36px;
-  max-width: calc(100% - 24px);
-  transform: translateX(-50%);
-  padding: 3px 4px;
-  gap: 4px;
-  border: 1px solid var(--pv-line);
-  border-radius: var(--radius-lg);
-  background: var(--pv-bg);
-  color: var(--pv-muted);
-  color-scheme: inherit;
-  box-shadow: var(--elev-2);
-}
-.fp-layer.is-immersive .fp-workbench-tools .fp-tool-group + .fp-tool-group {
-  padding-left: 4px;
-  border-left-color: var(--pv-line);
-}
-.fp-layer.is-immersive .fp-workbench-tools button {
-  height: 28px;
-  padding: 0 9px;
-  border-radius: var(--radius-md);
-  color: var(--pv-muted);
-}
-.fp-layer.is-immersive .fp-workbench-tools button:hover {
-  background: var(--pv-hover);
-  color: var(--pv-title);
-}
-.fp-layer.is-immersive .fp-workbench-tools button[aria-pressed='true'] {
-  background: var(--pv-accent-soft);
-  color: var(--pv-accent-ink);
+.fp-mode-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  margin: 0 -4px 0 5px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: light-dark(#2a2a2a, #e3e3e3);
+  color: light-dark(#fff, #222);
+  font-size: 10px;
   font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
 }
-.fp-layer.is-immersive .fp-workbench-tools .fp-save-dom {
-  background: light-dark(#181818, #e1e1e1);
-  color: light-dark(#fff, #242424);
+:root .fp-layer .fp-widths button {
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--radius-pill);
 }
-.fp-layer.is-immersive .fp-workbench-tools .fp-save-dom:disabled {
-  background: var(--pv-soft);
-  color: var(--pv-muted);
+:root .fp-layer .fp-widths button:hover {
+  background: transparent;
 }
-
-/* ---------- floating notices and dialogs follow the theme ---------- */
-.fp-layer.is-immersive :is(.fp-notice, .fp-edit-toolbar, .fp-edit-banner, .fp-unsaved-dialog, .fp-truncated) {
-  background: var(--pv-bg);
-  color: var(--pv-ink);
-  border-color: var(--pv-line);
-  color-scheme: inherit;
-}
-.fp-layer.is-immersive .fp-unsaved-dialog h2 {
+:root .fp-layer .fp-widths button[aria-checked='true'] {
   color: var(--pv-title);
 }
-.fp-layer.is-immersive .fp-unsaved-dialog button {
-  background: var(--pv-bg);
-  border-color: var(--pv-line);
-  color: var(--pv-ink);
-}
-.fp-layer.is-immersive .fp-unsaved-dialog button:last-child {
-  background: light-dark(#181818, #e1e1e1);
-  border-color: transparent;
-  color: light-dark(#fff, #242424);
-}
-.fp-layer.is-immersive .fp-directory {
-  background: var(--pv-bg);
-  border-color: var(--pv-line);
-  color: var(--pv-ink);
-  color-scheme: inherit;
-}
 
-/* ---------- status strip: with a conversation composer beside the preview, only the send status shows here ---------- */
-.fp-feedback-wrap[hidden] {
-  display: none !important;
-}
-.fp-layer .fp-feedback-wrap.is-captions {
-  padding: 8px 12px;
-  background: var(--pv-bg);
-  border-top: 1px solid var(--pv-line);
-}
-
-/* ---------- phone frames: one device, or two side by side at the same scale ---------- */
-.fp-layer.is-immersive[data-device='phone'] .web-preview-surface[data-devices] {
-  --device-gap: 48px;
-  --device-caption: 28px;
+/* ---------- The row of a web page: its address, tools, width and zoom ---------- */
+.fp-bar {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--device-gap);
-  padding: 20px 24px;
-}
-.fp-layer.is-immersive[data-device='phone'] .web-preview-device {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
   flex: none;
+  gap: 10px;
+  height: 42px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--pv-line);
+  background: var(--pv-bg);
 }
-.fp-layer.is-immersive[data-device='phone'] .web-preview-surface .web-preview-slot {
-  /* Width follows the tighter of the two limits, so both frames keep the same scale. */
-  --fit: min(
-    calc((100cqw - 48px) * var(--device-w) / var(--devices-w-num, 1)),
-    calc((100cqh - 40px - var(--device-caption)) * var(--device-w) / var(--devices-h-num, 1))
-  );
-  width: min(calc(var(--device-w) * 1px), var(--fit));
-  height: auto;
-  aspect-ratio: var(--device-w) / var(--device-h);
-  max-width: none;
-  max-height: none;
-  border-radius: 28px;
-  background: #fff;
-  box-shadow:
-    0 0 0 8px light-dark(#1d1d1d, #0f0f0f),
-    0 0 0 9px light-dark(#00000014, #ffffff14),
-    0 24px 50px #2d2d2d2a;
-}
-.fp-layer.is-immersive[data-device='phone'] .web-preview-surface .web-preview-mirror {
-  --fit: min(
-    calc((100cqw - 48px) * var(--mirror-w) / var(--devices-w-num, 1)),
-    calc((100cqh - 40px - var(--device-caption)) * var(--mirror-w) / var(--devices-h-num, 1))
-  );
-  width: min(calc(var(--mirror-w) * 1px), var(--fit));
-  aspect-ratio: var(--mirror-w) / var(--mirror-h);
-}
-.web-preview-device-caption {
-  font-size: var(--text-micro);
-  color: var(--pv-muted, #74777b);
-  white-space: nowrap;
-}
-.fp-layer.is-immersive .fp-device-select {
-  max-width: 190px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 24px 0 9px;
-  border: 1px solid var(--pv-line);
-  border-radius: var(--radius-sm);
-  background-color: var(--pv-bg);
-  color: var(--pv-ink);
-  font-size: var(--text-caption);
-  color-scheme: inherit;
-}
-.fp-layer.is-immersive .fp-device-select:hover {
-  background-color: var(--pv-hover);
-}
-
-/* ---------- header tidy-up ---------- */
-.fp-layer.is-immersive .fp-title {
-  flex: 0 1 auto;
-  max-width: 240px;
-}
-/* A local file's address repeats the title; keep back/forward/reload only. URLs keep the address field. */
-.fp-layer.is-immersive .web-preview-nav .web-preview-document {
+.fp-bar:not(:has(.web-preview-nav)) {
   display: none;
 }
-.fp-layer.is-immersive:has(.web-preview-nav input) .fp-web-navigation-slot {
-  flex: 1 1 160px;
-  min-width: 140px;
+.fp-web-navigation-slot {
+  flex: 1 1 0;
+  min-width: 84px;
 }
-/* Without an address field the back/forward/zoom group stays left and the slot takes the spare width,
-   so the mode segment and actions sit at the right edge instead of leaving a blank strip there. */
-.fp-layer.is-immersive:not(:has(.web-preview-nav input)) .fp-web-navigation-slot {
-  flex: 1 1 auto;
-  min-width: 0;
+.fp-bar-slot,
+.fp-dock-slot {
+  display: contents;
 }
-/* The zoom value never shrinks to a stub like "1(": the control keeps its label's width. */
-.fp-layer.is-immersive .fp-file-controls-slot :is(.fp-toolbar, .fp-tools) {
-  flex-wrap: nowrap;
+.fp-layer .fp-device-select {
+  height: var(--size-sm);
+  min-height: var(--size-sm);
+  max-width: 190px;
 }
-.fp-layer.is-immersive .fp-file-controls-slot .fp-tools button.fp-zoom-picker {
+.fp-file-controls-slot:empty {
+  display: none;
+}
+
+/* ---------- The dock: one capsule at the foot of the content for whatever this file can do ---------- */
+.fp-dock {
+  position: absolute;
+  z-index: 10;
+  bottom: 16px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  max-width: calc(100% - 24px);
+  height: 40px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-float);
+  box-shadow: var(--elev-2);
+  translate: -50% 0;
+}
+@container fp-content (max-width: 640px) {
+  .fp-dock {
+    overflow: auto hidden;
+    scrollbar-width: none;
+  }
+}
+.fp-dock:not(:has(button, input, .fp-sheet-status, .fp-image-size)) {
+  display: none;
+}
+.fp-tools {
+  display: flex;
+  align-items: center;
   flex: none;
-  width: max-content;
-  min-width: 96px;
-  max-width: none;
-  padding: 0 8px;
+  gap: 2px;
 }
-.fp-layer.is-immersive .fp-file-controls-slot .fp-zoom-picker .preview-picker-label {
-  overflow: visible;
+.fp-dock > .fp-tools,
+.fp-dock-slot > * {
+  background: var(--surface-float);
 }
-.fp-layer.is-immersive .web-preview-nav button,
-.fp-layer.is-immersive .fp-file-controls-slot .fp-tools button {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  border-radius: var(--radius-sm);
-  color: var(--pv-muted);
-  background: transparent;
+:root .fp-layer .fp-dock .fp-tools button {
+  border-radius: var(--radius-pill);
 }
-.fp-layer.is-immersive .fp-file-controls-slot .fp-tools {
-  gap: 0;
-}
-.fp-layer.is-immersive .fp-zoom-picker {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 22px 0 8px;
-  font-size: var(--text-caption);
-}
-/* Source editing: a status dot and one save button instead of three labels. */
-.fp-layer.is-immersive .fp-edit-toolbar {
-  gap: 4px;
-}
-.fp-layer.is-immersive .fp-edit-indicator {
-  font-size: var(--text-caption);
-  color: var(--pv-muted);
-  white-space: nowrap;
-}
-.fp-layer.is-immersive .fp-edit-toolbar button {
-  height: 28px;
+:root .fp-layer .fp-dock .fp-tools button:not(:has(> svg:only-child)) {
   padding: 0 10px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-caption);
-  color: var(--pv-ink);
-  background: transparent;
-  white-space: nowrap;
 }
-.fp-layer.is-immersive .fp-edit-toolbar button:hover:not(:disabled) {
-  background: var(--pv-hover);
+.fp-dock :is(.fp-tools, .fp-image-size) ~ :is(.fp-tools, .fp-image-size),
+.fp-dock .fp-dock-slot:not(:empty) ~ .fp-tools {
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--pv-line);
 }
-.fp-layer.is-immersive .fp-edit-toolbar .fp-edit-save {
-  background: light-dark(#181818, #e1e1e1);
-  color: light-dark(#fff, #242424);
+:root .fp-layer .fp-primary {
+  margin-left: 4px;
+  padding: 0 12px !important;
+  border-radius: var(--radius-pill);
+  background: var(--ctl-solid, light-dark(#1f1f21, #ececec)) !important;
+  color: var(--ctl-solid-ink, light-dark(#fff, #1b1b1d)) !important;
+  font-weight: var(--weight-heading);
 }
-.fp-layer.is-immersive .fp-edit-toolbar .fp-edit-save:disabled {
-  background: var(--pv-soft);
-  color: var(--pv-muted);
+:root .fp-layer .fp-primary:disabled {
+  background: var(--pv-soft) !important;
+  color: var(--pv-muted) !important;
   opacity: 1;
 }
-/* Export / open controls sit with the other actions instead of a white pill. */
-.fp-layer.is-immersive .fp-header .fp-actions :is(.fp-export-trigger, .fp-open-control) {
-  height: 30px;
-  min-height: 30px;
+.fp-dock :is(.fp-edit-indicator, .fp-sheet-status > span, .fp-image-size, .fp-changes-count, .fp-page-total) {
+  color: var(--pv-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fp-dock :is(.fp-edit-indicator, .fp-sheet-status > span, .fp-image-size, .fp-changes-count) {
+  padding: 0 8px;
+}
+.fp-edit-indicator[data-unsaved]::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--pv-accent);
+  vertical-align: 1px;
+}
+.fp-changes-count::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--fp-new, light-dark(#3f9a6e, #6cc39a));
+  vertical-align: 1px;
+}
+.fp-layer .fp-page-input {
+  width: 34px;
+  height: 26px;
+  min-height: 0;
+  padding: 0 4px;
   border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
+  border-radius: var(--radius-xs);
+  background: var(--pv-soft);
   color: var(--pv-ink);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+:root .fp-layer .fp-zoom button.fp-zoom-picker {
+  min-width: 52px;
+  padding: 0 4px;
+  justify-content: center;
+}
+.fp-zoom-picker > svg {
+  display: none;
+}
+.fp-zoom-picker .preview-picker-label {
+  justify-content: center;
+  overflow: visible;
+  color: var(--pv-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A video keeps its own controls at the foot, so the comment tools stand at the top. */
+.fp-content:has(.vp-stage, .vs-root) > .fp-dock {
+  top: 12px;
+  bottom: auto;
+}
+
+/* ---------- Find ---------- */
+.fp-find {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 6px 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-float);
+  box-shadow: var(--elev-2);
+}
+.fp-content > .fp-find {
+  position: absolute;
+  z-index: 12;
+  top: 12px;
+  right: 18px;
+  max-width: calc(100% - 36px);
+}
+.fp-bar > .fp-find {
+  height: 30px;
+  padding-left: 12px;
+  background: var(--pv-soft);
   box-shadow: none;
-  color-scheme: inherit;
 }
-.fp-layer.is-immersive .fp-header .fp-actions .fp-export-trigger {
-  padding: 0 9px;
-}
-.fp-layer.is-immersive .fp-header .fp-actions .fp-open-control button {
-  color: var(--pv-ink);
+:root .fp-layer .fp-find input {
+  width: 168px;
+  min-width: 60px;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
   background: transparent;
+  box-shadow: none;
+  outline: none;
+  color: var(--pv-ink);
+  font-size: var(--text-small);
 }
-.fp-layer.is-immersive .fp-header .fp-actions :is(.fp-export-trigger, .fp-open-control button):hover {
+.fp-find output {
+  min-width: 44px;
+  padding-right: 4px;
+  color: var(--pv-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ---------- What can be done with a selection ---------- */
+.fp-pick {
+  position: absolute;
+  z-index: 11;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-float);
+  box-shadow: var(--elev-2);
+}
+.fp-pick button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--size-sm);
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  color: var(--pv-ink);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+.fp-pick button:hover {
   background: var(--pv-hover);
 }
-.fp-layer.is-immersive :is(.fp-export-menu, .fp-open-menu) {
+.fp-pick button > svg {
+  color: var(--pv-muted);
+}
+
+/* ---------- Menus ---------- */
+.fp-menu {
+  position: fixed;
+  inset: auto;
+  width: 232px;
+  max-height: calc(100vh - 16px);
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface-float);
+  box-shadow: var(--elev-2);
+  color: var(--text-ink);
+  font: var(--weight-body) var(--text-small) / 1.5 var(--font-ui);
+}
+.fp-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.fp-menu > button > span {
+  flex: 1;
+}
+.fp-menu > button:not(:has(svg)) > span {
+  padding-left: 26px;
+}
+.fp-menu > button > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+}
+.fp-menu > button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--surface-hover);
+  outline: none;
+}
+.fp-menu > button:disabled {
+  opacity: 0.42;
+}
+.fp-menu kbd {
+  color: var(--text-muted);
+  font: var(--weight-body) var(--text-micro) / 1 var(--font-ui);
+}
+.fp-menu hr {
+  height: 1px;
+  margin: 5px 8px;
+  border: 0;
+  background: var(--surface-line);
+}
+
+/* ---------- Below the header: the file directory and the content ---------- */
+.fp-workspace {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.fp-directory {
+  flex: none;
+  width: 236px;
+  min-height: 0;
+  padding: 10px 8px 16px;
+  overflow: auto;
+  border-right: 1px solid var(--pv-line);
   background: var(--pv-bg);
+  scrollbar-width: thin;
+}
+.fp-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--pv-stage);
+}
+
+/* ---------- What the panel has to say ---------- */
+.fp-notice {
+  position: absolute;
+  z-index: 13;
+  bottom: 68px;
+  left: 50%;
+  max-width: min(520px, 86%);
+  padding: 8px 16px;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-lg);
+  background: var(--surface-float);
+  box-shadow: var(--elev-2);
   color: var(--pv-ink);
-  border-color: var(--pv-line);
-  color-scheme: inherit;
+  font-size: var(--text-caption);
+  text-align: center;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.fp-stale {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  min-height: 40px;
+  padding: 5px 10px 5px 16px;
+  border-bottom: 1px solid var(--pv-line);
+  background: light-dark(#fbf6ea, #35301f);
+  color: light-dark(#6d5620, #e6d6a8);
+  font-size: var(--text-caption);
+}
+.fp-stale > span {
+  flex: 1;
+  min-width: 0;
+}
+.fp-stale > button {
+  flex: none;
+  height: var(--size-sm);
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  color: inherit;
+  font-size: var(--text-caption);
+}
+.fp-stale > button:hover {
+  background: light-dark(rgba(110, 84, 20, 0.1), rgba(255, 255, 255, 0.1));
+}
+.fp-edit-banner {
+  position: absolute;
+  z-index: 12;
+  right: 16px;
+  bottom: 68px;
+  left: 16px;
+  padding: 11px 15px;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-lg);
+  background: light-dark(#fdf2ef, #3a2825);
+  box-shadow: var(--elev-2);
+  color: light-dark(#a0503c, #efbba9);
+  font-size: var(--text-caption);
+  line-height: 1.7;
+}
+.fp-unsaved-backdrop {
+  position: absolute;
+  z-index: 40;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: var(--dim);
+}
+.fp-unsaved-dialog {
+  width: 100%;
+  max-width: 420px;
+  padding: 24px;
+  border-radius: var(--radius-xl);
+  background: var(--surface-float);
+  box-shadow: var(--elev-3);
+  color: var(--text-ink);
+}
+.fp-unsaved-dialog h2 {
+  margin: 0 0 10px;
+  font-size: var(--text-heading);
+  font-weight: var(--weight-heading);
+}
+.fp-unsaved-dialog p {
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: var(--text-control);
+  line-height: 1.7;
+}
+.fp-unsaved-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.fp-unsaved-dialog button {
+  height: var(--size-lg);
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--pv-soft);
+  color: inherit;
+  font-size: var(--text-small);
+}
+.fp-unsaved-dialog button:last-child {
+  background: light-dark(#1f1f21, #ececec);
+  color: light-dark(#fff, #1b1b1d);
+}
+
+/* While a screenshot is taken for the Bot, only the content is in it. */
+.fp-layer[data-feedback-capture='true']
+  :is(.fp-dock, .fp-find, .fp-pick, .fp-notice, .fp-edit-banner, .fp-truncated, .fp-gallery) {
+  visibility: hidden !important;
+}
+@media (max-width: 700px) {
+  .fp-directory {
+    position: absolute;
+    z-index: 14;
+    inset: 0 auto 0 0;
+    width: min(280px, 88%);
+    box-shadow: var(--elev-3);
+  }
+  .fp-mode button {
+    padding: 0 8px;
+  }
+}
+@media (forced-colors: active) {
+  .fp-header,
+  .fp-bar,
+  .fp-dock,
+  .fp-find,
+  .fp-pick,
+  .fp-menu {
+    border: 1px solid CanvasText;
+  }
 }

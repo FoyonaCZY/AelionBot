@@ -123,6 +123,33 @@ export function FileGlyph({ kind }: { kind: FileKind }) {
   );
 }
 
+/** The kind of a file as a small line icon in its colour, for lists and tabs. */
+export function FileKindIcon({ name, web, size = 16 }: { name: string; web?: boolean; size?: number }) {
+  const kind = fileKind(name);
+  return (
+    <svg
+      className={`file-kind-icon ${web ? '' : 'file-type-' + kind}`}
+      width={size}
+      height={size}
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path
+        d={
+          web
+            ? 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM3 10h14M10 3c2.4 2 3.4 4.4 3.4 7S12.4 15 10 17c-2.4-2-3.4-4.4-3.4-7S7.6 5 10 3Z'
+            : glyphs[kind]
+        }
+      />
+    </svg>
+  );
+}
+
 export function FileTypeBadge({ name, mime }: { name: string; mime?: string }) {
   const { kind, badge } = appearance(name, mime);
   return (

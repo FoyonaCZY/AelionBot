@@ -1,314 +1,120 @@
+/* The question box of a preview that fills the window, where there is no chat beside it. It has a row of its own under
+   the content: a web page is drawn above the app, so nothing can float over it. */
 .fp-feedback-wrap {
-  position: absolute;
-  z-index: 12;
-  left: 50%;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  width: min(540px, calc(100% - 40px));
-  color-scheme: light;
-  pointer-events: auto;
+  flex: none;
+  padding: 8px 24px 14px;
+  background: var(--pv-stage);
+}
+.fp-feedback-wrap[hidden] {
+  display: none;
+}
+.fp-feedback-wrap > * {
+  max-width: 720px;
+  margin-inline: auto;
+}
+/* With the chat beside the preview only the outcome of a send shows here. */
+.fp-feedback-wrap.is-captions {
+  padding: 7px 14px;
+  border-top: 1px solid var(--pv-line);
+  background: var(--pv-bg);
 }
 .fp-feedback {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 54px;
-  padding: 10px 12px 10px 18px;
-  border: 1px solid #e5e7eb;
-  border-radius: 28px;
-  background: #fff;
+  gap: 10px;
+  min-height: 52px;
+  padding: 9px 10px 9px 18px;
+  border-radius: var(--radius-xl);
+  background: var(--surface-float);
   box-shadow: var(--elev-2);
-  color: #333942;
 }
-.fp-feedback-capture {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  color: #939aa4;
-}
-.fp-feedback textarea {
+:root .fp-layer .fp-feedback textarea {
   display: block;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 24px;
   max-height: 108px;
   margin: 0;
   padding: 0;
+  overflow: auto;
   border: 0;
   border-radius: 0;
-  resize: none;
   background: transparent;
-  color: #333942;
+  box-shadow: none;
   outline: 0;
-  font: var(--weight-body) var(--text-control)/24px var(--font-ui);
-  overflow: auto;
+  color: var(--text-ink);
+  font: var(--weight-body) var(--text-control) / 24px var(--font-ui);
+  resize: none;
   scrollbar-width: thin;
 }
 .fp-feedback textarea::placeholder {
-  color: #a1a7af;
-}
-.fp-feedback:focus-within {
-  border-color: #c6d4e4;
-  box-shadow:
-    0 4px 22px #14223812,
-    0 0 0 2px #eaf1f8;
+  color: var(--text-muted);
 }
 .fp-feedback button {
   display: grid;
   place-items: center;
   align-self: flex-end;
+  flex: none;
   width: 32px;
   height: 32px;
-  flex-shrink: 0;
-  border: 0;
-  border-radius: 50%;
   padding: 0;
-  background: #303640;
-  color: #fff;
+  border-radius: 50%;
+  background: light-dark(#1f1f21, #ececec);
+  color: light-dark(#fff, #1b1b1d);
+  transition: background-color var(--motion-fast);
 }
 .fp-feedback button:disabled {
-  background: #f0f2f5;
-  color: #9aa2ad;
-  opacity: 1;
+  background: var(--pv-soft);
+  color: var(--text-muted);
 }
 .fp-feedback button:focus-visible {
   outline: 2px solid var(--ctl-accent-ring);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 .fp-feedback-spinner {
   width: 13px;
   height: 13px;
-  border: 1.5px solid #c7ccd4;
-  border-top-color: #65758b;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
   border-radius: 50%;
   animation: motion-spin 0.8s linear infinite;
 }
 .fp-feedback-status {
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 auto 10px;
-  padding: 7px 12px;
-  border: 1px solid #e5e7eb;
-  border-radius: var(--radius-md);
-  background: #fff;
-  color: #626b77;
-  box-shadow: var(--elev-2);
-  font-size: var(--text-caption);
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.fp-feedback-status.is-error {
-  color: #a3624d;
-}
-.fp-layer.has-feedback .fp-toolbar {
-  bottom: calc(var(--fp-feedback-height, 54px) + 34px);
-}
-.fp-layer.has-feedback .fp-edit-toolbar {
-  bottom: 88px;
-}
-.fp-layer.has-feedback .fp-content.has-editor-session > .fp-toolbar {
-  bottom: calc(var(--fp-feedback-height, 54px) + 90px);
-}
-.fp-layer.has-feedback .fp-notice {
-  bottom: calc(var(--fp-feedback-height, 54px) + 92px);
-}
-.fp-layer.has-feedback .fp-edit-banner,
-.fp-layer.has-feedback .fp-truncated {
-  bottom: 144px;
-}
-.fp-layer.has-feedback .fp-paper {
-  padding-bottom: 165px;
-}
-.fp-layer.has-feedback .fp-source {
-  padding-bottom: 165px;
-}
-.fp-layer[data-feedback-capture='true']
-  :is(.fp-header, .fp-toolbar, .fp-edit-toolbar, .fp-notice, .fp-edit-banner, .fp-truncated, .fp-feedback-wrap) {
-  visibility: hidden !important;
-}
-@media (max-width: 700px) {
-  .fp-feedback-wrap {
-    bottom: max(12px, env(safe-area-inset-bottom));
-    width: calc(100% - 24px);
-  }
-  .fp-feedback {
-    gap: 10px;
-    padding-left: 15px;
-    min-height: 50px;
-  }
-  .fp-layer.has-feedback .fp-toolbar {
-    bottom: calc(var(--fp-feedback-height, 50px) + 30px);
-  }
-  .fp-layer.has-feedback .fp-edit-toolbar {
-    bottom: 80px;
-  }
-}
-@media (forced-colors: active) {
-  .fp-feedback {
-    border-color: CanvasText;
-    background: Canvas;
-    color: CanvasText;
-  }
-  .fp-feedback textarea {
-    color: CanvasText;
-  }
-  .fp-feedback button {
-    background: ButtonFace;
-    color: ButtonText;
-    border: 1px solid ButtonText;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .fp-feedback-spinner {
-    animation: none;
-  }
-}
-.is-docked .fp-feedback-wrap,
-.is-studio .fp-feedback-wrap {
-  bottom: 14px;
-  width: calc(100% - 28px);
-  max-width: 540px;
-}
-.is-docked .fp-feedback,
-.is-studio .fp-feedback {
-  gap: 10px;
-  padding-left: 15px;
-  min-height: 50px;
-}
-/* Reserve a real footer row: native WebContentsView cannot cover DOM inputs. */
-.fp-layer.has-feedback .fp-workspace {
-  padding-bottom: var(--fp-feedback-height, 70px);
-}
-.fp-layer .fp-feedback-wrap {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  transform: none;
-  width: 100%;
-  max-width: none;
-  padding: 10px 14px;
-  border-top: 1px solid light-dark(#e3e5e9, #474747);
-  background: light-dark(#fafafa, #272727);
-  color-scheme: light;
-}
-.fp-layer .fp-feedback {
-  min-height: 44px;
-  padding: 7px 8px 7px 12px;
-  border-radius: var(--radius-md);
-  box-shadow: none;
-  background: light-dark(#fff, #343434);
-  border-color: light-dark(#dfe2e8, #4d4d4d);
-  color: light-dark(#353945, #f1f1f1);
-}
-.fp-layer .fp-feedback textarea {
-  min-height: 28px;
-  color: inherit;
-  font-size: var(--text-small);
-  line-height: 26px;
-}
-.fp-layer .fp-feedback textarea::placeholder {
-  color: light-dark(#9599a3, #afafaf);
-}
-.fp-layer .fp-feedback button {
-  border-radius: var(--radius-sm);
-  width: 30px;
-  height: 30px;
-  background: light-dark(#344b66, #b9cde6);
-  color: light-dark(#fff, #202935);
-}
-.fp-layer .fp-feedback button:disabled {
-  background: light-dark(#eceef2, #484848);
-  color: light-dark(#a0a5af, #8b8b8b);
-}
-.fp-layer .fp-feedback-status {
-  margin: 0 0 7px;
-  padding: 5px 8px;
-  border-radius: var(--radius-xs);
-  background: light-dark(#fff, #343434);
-  color: light-dark(#586370, #d5d9df);
-  border-color: light-dark(#e1e5ea, #4d4d4d);
-  box-shadow: none;
-  font-size: var(--text-micro);
   max-height: 70px;
   overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+  line-height: 1.6;
 }
-.fp-layer .fp-feedback-status.is-error {
+.fp-feedback-wrap:not(.is-captions) > .fp-feedback-status {
+  margin-bottom: 8px;
+  padding: 0 18px;
+}
+.fp-feedback-status.is-error {
   color: light-dark(#ae573f, #f2b29d);
 }
 .fp-feedback-pins {
   margin-bottom: 8px;
 }
 .fp-feedback-pins .composer-annotations {
-  margin: 0;
   max-height: 64px;
+  margin: 0 auto;
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.fp-layer[data-feedback-capture='true'] .fp-workbench-tools {
-  visibility: hidden !important;
-}
 @media (max-width: 700px) {
-  .fp-layer .fp-feedback-wrap {
-    padding: 8px 10px;
-  }
-  .fp-layer .fp-feedback textarea {
-    font-size: var(--text-caption);
-  }
-}
-
-/* Full screen: the question box floats like the chat composer, a centred card over the stage instead of a white
-   footer bar. Its row is still kept free below the page, since a web page shown natively cannot be covered. */
-.fp-layer.is-expanded .fp-feedback-wrap:not(.is-captions) {
-  padding: 8px 24px 14px;
-  border-top: 0;
-  background: transparent;
-  color-scheme: inherit;
-}
-.fp-layer.is-expanded .fp-feedback-wrap:not(.is-captions) > * {
-  width: 100%;
-  max-width: 720px;
-  margin-left: auto;
-  margin-right: auto;
-}
-.fp-layer.is-expanded .fp-feedback {
-  min-height: 52px;
-  padding: 9px 10px 9px 18px;
-  border-color: light-dark(#e4e4e4, #3f3f3f);
-  border-radius: 18px;
-  background: light-dark(#fff, #2b2b2b);
-  box-shadow: var(--elev-2);
-}
-.fp-layer.is-expanded .fp-feedback:focus-within {
-  border-color: light-dark(#d1d1d1, #585858);
-}
-.fp-layer.is-expanded .fp-feedback textarea {
-  font-size: var(--text-control);
-}
-.fp-layer.is-expanded .fp-feedback button {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: light-dark(#171717, #e1e1e1);
-  color: light-dark(#fff, #222222);
-}
-.fp-layer.is-expanded .fp-feedback button:disabled {
-  background: light-dark(#ededed, #242424);
-  color: light-dark(#c0c0c0, #adadad);
-}
-.fp-layer.is-expanded .fp-feedback-wrap:not(.is-captions) .fp-feedback-status {
-  width: fit-content;
-  border-radius: var(--radius-md);
-  box-shadow: var(--elev-2);
-}
-.fp-layer.is-expanded .fp-feedback-wrap:not(.is-captions) .fp-feedback-pins {
-  padding: 6px 8px;
-  border: 1px solid light-dark(#e4e4e4, #3f3f3f);
-  border-radius: var(--radius-lg);
-  background: light-dark(#fff, #2b2b2b);
-  box-shadow: var(--elev-2);
-}
-@media (max-width: 700px) {
-  .fp-layer.is-expanded .fp-feedback-wrap:not(.is-captions) {
+  .fp-feedback-wrap {
     padding: 6px 12px 10px;
+  }
+}
+@media (forced-colors: active) {
+  .fp-feedback {
+    border: 1px solid CanvasText;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fp-feedback-spinner {
+    animation: none;
   }
 }

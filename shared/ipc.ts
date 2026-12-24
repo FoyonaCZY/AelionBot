@@ -172,6 +172,7 @@ export const INVOKE_CHANNELS = {
   // Files
   listFiles: 'files:list',
   previewFile: 'files:preview',
+  previewFileState: 'files:preview-state',
   setPreviewDirty: 'files:edit-dirty',
   readEditableFile: 'files:edit-read',
   saveEditableFile: 'files:edit-save',
@@ -314,6 +315,7 @@ export const EVENT_CHANNELS = {
   onPreviewFeedbackInput: 'preview-feedback:input',
   onWebPreview: 'web-preview:event',
   onWebPreviewEscape: 'web-preview:escape',
+  onWebPreviewFind: 'web-preview:find',
 } as const satisfies Partial<Record<keyof AelionAPI, string>>;
 
 // Calls the preload makes on the renderer's behalf; they are not part of AelionAPI.

@@ -281,6 +281,8 @@
   display: grid;
   gap: 4px;
   margin-bottom: 3px;
+  /* A column no wider than the bubble's own, so a wide picture shrinks instead of pushing the chat sideways. */
+  grid-template-columns: minmax(0, 1fr);
   max-width: min(86%, 400px);
 }
 .chat-images.is-mosaic {

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useFilePreview, type PreviewItem } from './FilePreviewContext';
 import { workspacePreviewItem } from './workspace-preview';
 import { sourceTextFile } from '../../shared/preview/source-language';
-import { previewForConversation } from './agent-preview';
+import { previewForConversation, webItemId } from './agent-preview';
 import type { AgentPreviewRequest } from '../../shared/preview/agent-preview-types';
 import type { AttachmentScope } from '../../shared/types/attachment-types';
 export function useAgentPreview(
@@ -55,7 +55,7 @@ export function useAgentPreview(
         botId: request.botId,
       };
       item = {
-        id: 'web:' + request.id,
+        id: webItemId(request.botId, request.target.url),
         directoryBotId: request.botId,
         name: request.name,
         size: 0,

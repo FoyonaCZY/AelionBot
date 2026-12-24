@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../ui/Icon';
+import { FileKindIcon, fileSize } from './FileAppearance';
 import { previewErrorText } from '../preview/preview-utils';
 import { useI18n } from '../i18n';
 import type { WorkspaceDirectory, WorkspaceFileEntry } from '../../shared/preview/workspace-files';
@@ -104,8 +105,8 @@ function Entry({
         onClick={() => (directory ? setOpen((v) => !v) : onOpen(entry))}
       >
         <span className={`wft-chevron ${open ? 'is-open' : ''}`}>{directory && <Icon name="arrow" size={11} />}</span>
-        <Icon name={directory ? 'folder' : 'file'} size={15} />
-        <span>{entry.name}</span>
+        {directory ? <Icon name="folder" size={15} /> : <FileKindIcon name={entry.name} size={15} />}
+        <span className="wft-name">{entry.name}</span>
       </button>
       {directory && open && (
         <Branch
@@ -122,15 +123,40 @@ function Entry({
 }
 export function WorkspaceFileTree({
   botId,
+  root = '',
+  list,
   activePath,
   onOpen,
 }: {
   botId: string;
+  /** Shows one folder instead of the whole workspace: a design task's files live on this computer. */
+  root?: string;
+  /** Every file under `root`, for the search. */
+  list?: () => Promise<Array<{ name: string; path: string; size: number }>>;
   activePath?: string;
   onOpen: (file: WorkspaceFileEntry) => void;
 }) {
   const { t } = useI18n();
-  const [revision, setRevision] = useState(0);
+  const [revision, setRevision] = useState(0),
+    [query, setQuery] = useState(''),
+    [files, setFiles] = useState<Array<{ name: string; path: string; size: number }>>(),
+    [error, setError] = useState('');
+  const word = query.trim().toLowerCase(),
+    searching = Boolean(word);
+  // The tree only holds the folders that were opened; a search asks for every file once.
+  useEffect(() => {
+    if (!searching) return;
+    let live = true;
+    setError('');
+    (list ? list() : window.aelion.listFiles(botId)).then(
+      (value) => live && setFiles(value),
+      (reason) => live && setError(previewErrorText(reason)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [botId, revision, searching]);
+  const matches = files?.filter((file) => file.path.toLowerCase().includes(word)).slice(0, 100);
   return (
     <div className="workspace-file-tree">
       <header>
@@ -144,8 +170,65 @@ export function WorkspaceFileTree({
           <Icon name="restart" size={15} />
         </button>
       </header>
-      <nav aria-label={t('工作目录文件结构')}>
-        <Branch key={botId} botId={botId} path="" activePath={activePath} onOpen={onOpen} revision={revision} />
+      <label className="wft-search">
+        <Icon name="search" size={14} />
+        <input
+          type="text"
+          value={query}
+          placeholder={t('查找文件')}
+          aria-label={t('查找文件')}
+          spellCheck={false}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || !query) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setQuery('');
+          }}
+        />
+      </label>
+      {searching && (
+        <ul className="wft-list">
+          {error ? (
+            <li className="wft-state" role="alert">
+              {error}
+            </li>
+          ) : !matches ? (
+            <li className="wft-state" role="status">
+              {t('正在读取…')}
+            </li>
+          ) : matches.length ? (
+            matches.map((file) => (
+              <li key={file.path}>
+                <button
+                  type="button"
+                  className={`wft-entry ${activePath === file.path ? 'is-current' : ''}`}
+                  aria-current={activePath === file.path ? 'page' : undefined}
+                  title={file.path + ' · ' + fileSize(file.size)}
+                  onClick={() => onOpen({ ...file, kind: 'file' } as WorkspaceFileEntry)}
+                >
+                  <FileKindIcon name={file.name} size={15} />
+                  <span className="wft-name">
+                    {file.name}
+                    {file.path.includes('/') && <small>{file.path.slice(0, file.path.lastIndexOf('/'))}</small>}
+                  </span>
+                </button>
+              </li>
+            ))
+          ) : (
+            <li className="wft-state">{t('没有找到文件')}</li>
+          )}
+        </ul>
+      )}
+      <nav aria-label={t('工作目录文件结构')} hidden={searching}>
+        <Branch
+          key={botId + root}
+          botId={botId}
+          path={root}
+          activePath={activePath}
+          onOpen={onOpen}
+          revision={revision}
+        />
       </nav>
     </div>
   );

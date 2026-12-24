@@ -13,8 +13,17 @@ export type WebPreviewSource =
       dataUrl?: string;
       workspace?: { botId: string; path: string };
     };
+/** What a preview's file looks like on disk, to notice that it changed. Null when nobody can be writing to it. */
+export interface PreviewFileState {
+  /** Changes with the file itself. */
+  file: string;
+  /** Changes with the styles, scripts and images beside a web page; empty for other files. */
+  around: string;
+}
 export interface WebPreviewState {
   zoomFactor?: number;
+  /** The match shown and how many there are, while something is being looked for in the page. */
+  find?: { active: number; total: number };
   localDocument?: boolean;
   id: string;
   url: string;

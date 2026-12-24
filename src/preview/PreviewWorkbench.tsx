@@ -8,6 +8,8 @@ export interface PreviewChatInput {
   replyToMessageId?: string;
   attachmentIds?: string[];
   edits?: import('../../shared/types/preview-editor-types').DomEdit[];
+  /** Send only these comments; the others wait. */
+  pins?: string[];
   /** The chat it is sent from, when that is not the preview's own: a work session shares its Bot's previews. */
   scope?: AttachmentScope;
 }
@@ -30,8 +32,12 @@ export interface PreviewAnnotationControls {
 export interface PreviewWorkbench {
   info?: PreviewWorkbenchInfo;
   activate: (scope?: AttachmentScope) => void;
-  navigate: (action: () => void) => void;
-  close: () => void;
+  navigate: (action: () => void, sameSession?: boolean) => void;
+  /** Closes the panel; its tabs wait for `reopen` unless they are to be forgotten. */
+  close: (forget?: boolean) => void;
+  /** How many tabs wait behind a closed preview in this conversation. */
+  kept: number;
+  reopen: () => void;
   update: (info: PreviewWorkbenchInfo) => void;
   registerSender: (sender: (input: PreviewChatInput) => Promise<unknown>) => () => void;
   send: (scope: AttachmentScope, input: PreviewChatInput) => Promise<boolean>;

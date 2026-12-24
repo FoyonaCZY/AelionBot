@@ -652,9 +652,11 @@ export interface AelionAPI {
   }): Promise<void>;
   webPreviewAction(input: {
     id: string;
-    action: 'back' | 'forward' | 'reload' | 'navigate' | 'zoom';
+    action: 'back' | 'forward' | 'reload' | 'navigate' | 'zoom' | 'find';
     url?: string;
     factor?: number;
+    /** For `find`: what to look for (nothing stops looking), and 0 to start, 1 or -1 to go to the next or previous. */
+    find?: { text: string; step: 0 | 1 | -1 };
   }): Promise<import('../preview/web-preview').WebPreviewState>;
   closeWebPreview(id: string): Promise<void>;
   /** prefers-color-scheme emulation for the page and the second device; undefined follows the page default. */
@@ -667,6 +669,8 @@ export interface AelionAPI {
   }): Promise<void>;
   onWebPreview(callback: (state: import('../preview/web-preview').WebPreviewState) => void): () => void;
   onWebPreviewEscape(callback: (id: string) => void): () => void;
+  /** Ctrl+F or ⌘F pressed inside the page. */
+  onWebPreviewFind(callback: (id: string) => void): () => void;
   onTerminalEvent(callback: (event: TerminalEvent) => void): () => void;
   sendPreviewFeedback(
     input: import('../preview/preview-feedback').PreviewFeedbackInput,
@@ -879,6 +883,10 @@ export interface AelionAPI {
   }): Promise<import('../preview/workspace-files').WorkspaceDirectory>;
   exportFile(input: { botId: string; path: string }): Promise<string | null>;
   previewFile(input: { botId: string; path: string }): Promise<ArtifactPreview>;
+  previewFileState(input: {
+    botId: string;
+    path: string;
+  }): Promise<import('../preview/web-preview').PreviewFileState | null>;
   readToolResult(input: { botId: string; messageId: string }): Promise<unknown>;
   /** What the user and the Bots said in every chat (main chats, work sessions, groups) that matches `query`. */
   searchConversations(input: {

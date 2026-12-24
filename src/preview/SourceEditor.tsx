@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state';
 import {
+  Decoration,
   EditorView,
+  type DecorationSet,
   drawSelection,
   highlightActiveLine,
   highlightActiveLineGutter,
@@ -23,7 +25,9 @@ import { yaml } from '@codemirror/legacy-modes/mode/yaml';
 import { powerShell } from '@codemirror/legacy-modes/mode/powershell';
 import { sourceLanguage } from '../../shared/preview/source-language';
 import { useI18n } from '../i18n';
-import './source-editor.css';
+import { usePreviewFind, usePreviewRuntime } from './preview-runtime';
+import { textMatches } from './text-index';
+import './code-preview.css';
 
 const modes = {
   python,
@@ -43,12 +47,29 @@ const modes = {
   powershell: powerShell,
 };
 const highlight = HighlightStyle.define([
-  { tag: tags.keyword, color: '#c4a2de' },
-  { tag: [tags.string, tags.regexp], color: '#abd1ad' },
-  { tag: [tags.number, tags.bool], color: '#dfb893' },
-  { tag: tags.comment, color: '#92969f' },
-  { tag: [tags.function(tags.variableName), tags.typeName], color: '#9bbce4' },
+  { tag: tags.keyword, color: 'var(--src-keyword)' },
+  { tag: [tags.string, tags.regexp], color: 'var(--src-string)' },
+  { tag: [tags.number, tags.bool], color: 'var(--src-number)' },
+  { tag: tags.comment, color: 'var(--src-comment)' },
+  { tag: [tags.function(tags.variableName), tags.typeName], color: 'var(--src-name)' },
 ]);
+/** The matches of Ctrl+F; the one being looked at has a colour of its own. */
+const setMatches = StateEffect.define<{ list: Array<{ from: number; to: number }>; at: number }>();
+const matchMark = Decoration.mark({ class: 'fp-editor-hit' }),
+  matchNow = Decoration.mark({ class: 'fp-editor-hit is-now' });
+const matchField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, change) {
+    marks = marks.map(change.changes);
+    for (const effect of change.effects)
+      if (effect.is(setMatches))
+        marks = Decoration.set(
+          effect.value.list.map((hit, i) => (i === effect.value.at ? matchNow : matchMark).range(hit.from, hit.to)),
+        );
+    return marks;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 export default function SourceEditor({
   name,
   content,
@@ -72,6 +93,34 @@ export default function SourceEditor({
     save = useRef(onSave);
   change.current = onChange;
   save.current = onSave;
+  const runtime = usePreviewRuntime(),
+    hits = useRef<{ query: string; list: Array<{ from: number; to: number }>; at: number }>({
+      query: '',
+      list: [],
+      at: -1,
+    });
+  usePreviewFind((query, step) => {
+    const editor = view.current;
+    if (!editor) return;
+    if (!query.trim()) hits.current = { query: '', list: [], at: -1 };
+    else {
+      // Typing in the file moves the matches, so each step looks again.
+      const list = textMatches(editor.state.doc.toString(), query),
+        from = step && query === hits.current.query ? hits.current.list[hits.current.at]?.from : undefined,
+        start = from ?? editor.lineBlockAtHeight(editor.scrollDOM.scrollTop).from,
+        next = list.findIndex((hit) => hit.from >= start);
+      const base = next < 0 ? 0 : next;
+      hits.current = { query, list, at: list.length ? (base + step + list.length) % list.length : -1 };
+    }
+    const { list, at } = hits.current;
+    editor.dispatch({
+      effects: [
+        setMatches.of({ list, at }),
+        ...(list[at] ? [EditorView.scrollIntoView(list[at].from, { y: 'center' })] : []),
+      ],
+    });
+    runtime?.found(query.trim() ? { active: at + 1, total: list.length } : undefined);
+  });
   useEffect(() => {
     if (!host.current) return;
     const mode = modes[sourceLanguage(name) as keyof typeof modes];
@@ -104,28 +153,28 @@ export default function SourceEditor({
           EditorView.updateListener.of((update) => {
             if (update.docChanged) change.current(update.state.sliceDoc());
           }),
+          matchField,
           ...(mode ? [StreamLanguage.define(mode)] : []),
           syntaxHighlighting(highlight),
-          EditorView.theme(
-            {
-              '&': { height: '100%', backgroundColor: '#202125', color: '#d8d9e1' },
-              '.cm-scroller': {
-                fontFamily: 'var(--font-code)',
-                fontSize: 'var(--text-code,13px)',
-                fontWeight: 'var(--weight-body)',
-                lineHeight: '1.85',
-                overflow: 'auto',
-              },
-              '.cm-content': { padding: '16px 0 32px', caretColor: '#d8d9e1' },
-              '.cm-line': { padding: '0 22px 0 16px' },
-              '.cm-gutters': { backgroundColor: '#202125', color: '#737783', borderRight: '1px solid #ffffff0c' },
-              '.cm-gutterElement': { padding: '0 12px', minWidth: '48px' },
-              '.cm-activeLine,.cm-activeLineGutter': { backgroundColor: '#ffffff05' },
-              '&.cm-focused .cm-selectionBackground,.cm-selectionBackground': { backgroundColor: '#5c486c66' },
-              '.cm-cursor': { borderLeftColor: '#e1d9eb' },
+          EditorView.theme({
+            '&': { height: '100%', backgroundColor: 'transparent', color: 'var(--src-ink)' },
+            '.cm-scroller': {
+              fontFamily: 'var(--font-code)',
+              fontSize: 'var(--text-code,13px)',
+              fontWeight: 'var(--weight-body)',
+              lineHeight: '1.85',
+              overflow: 'auto',
             },
-            { dark: true },
-          ),
+            '.cm-content': { padding: '16px 0 96px', caretColor: 'var(--src-ink)' },
+            '.cm-line': { padding: '0 22px 0 16px' },
+            '.cm-gutters': { backgroundColor: 'var(--src-paper)', color: 'var(--src-faint)', border: '0' },
+            '.cm-gutterElement': { padding: '0 12px', minWidth: '48px' },
+            '.cm-activeLine,.cm-activeLineGutter': { backgroundColor: 'var(--src-line)' },
+            '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,.cm-selectionBackground': {
+              backgroundColor: 'var(--src-selection)',
+            },
+            '.cm-cursor': { borderLeftColor: 'var(--src-ink)' },
+          }),
         ],
       }),
     });

@@ -6,6 +6,7 @@ import { GameGlyph } from './GameGlyph';
 import { cardIndex } from './game-view-model';
 import { DesignerTaskCard } from '../designer/DesignerTaskCard';
 import { activeDesignId } from '../designer/design-canvas-state';
+import { PreviewReopen } from '../preview/PreviewReopen';
 import { usePreviewWorkbench } from '../preview/PreviewWorkbench';
 import { LiveWorkStrip } from '../chat/LiveWorkStrip';
 import { previewFeedbackDisplay } from '../../shared/preview/preview-feedback';
@@ -447,6 +448,7 @@ export function GroupConversation({
           <button className="icon-button" aria-label={t('群聊设置')} onClick={onManage}>
             <Icon name="settings" />
           </button>
+          <PreviewReopen />
           <TerminalToggle scope={{ kind: 'group', id: group.id }} />
           <PinnedWidgetsToggle scope={pinScope} widgets={state.pinnedWidgets} />
           <ComputerCardToggle />

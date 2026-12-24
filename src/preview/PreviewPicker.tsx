@@ -28,6 +28,7 @@ export function PreviewPicker({
   options,
   onChange,
   label,
+  shown,
   className = '',
   disabled = false,
 }: {
@@ -35,6 +36,8 @@ export function PreviewPicker({
   options: PreviewOption[];
   onChange: (value: string) => void;
   label: string;
+  /** What the button says, when that is not the label of the chosen option. */
+  shown?: ReactNode;
   className?: string;
   disabled?: boolean;
 }) {
@@ -57,10 +60,10 @@ export function PreviewPicker({
     await previewMenuVisibility(true);
     if (request !== generation.current) return;
     const r = trigger.current!.getBoundingClientRect(),
-      width = Math.max(210, Math.min(320, r.width));
+      width = Math.max(shown ? 150 : 210, Math.min(320, r.width));
     setPosition({
       left: Math.max(8, Math.min(r.left, innerWidth - width - 8)),
-      top: Math.min(r.bottom + 5, innerHeight - 150),
+      top: r.bottom + 5,
       width,
     });
     setOpen(true);
@@ -68,6 +71,11 @@ export function PreviewPicker({
   useLayoutEffect(() => {
     if (open) {
       menu.current?.showPopover();
+      // A control at the bottom of the window opens its list upwards.
+      const r = trigger.current?.getBoundingClientRect(),
+        height = menu.current?.offsetHeight || 0;
+      if (r && r.bottom + 5 + height > innerHeight - 8)
+        setPosition((old) => ({ ...old, top: Math.max(8, r.top - 5 - height) }));
       requestAnimationFrame(() => menu.current?.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
     }
   }, [open]);
@@ -102,7 +110,9 @@ export function PreviewPicker({
           }
         }}
       >
-        <span className="preview-picker-label">{options.find((o) => o.value === value)?.label || label}</span>
+        <span className="preview-picker-label">
+          {shown ?? (options.find((o) => o.value === value)?.label || label)}
+        </span>
         <svg
           width="13"
           height="13"

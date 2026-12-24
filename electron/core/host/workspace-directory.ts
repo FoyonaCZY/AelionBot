@@ -1,3 +1,22 @@
+/** The size and time of a file and, for a web page, of the styles, scripts and images around it. */
+export const WORKSPACE_FILE_STATE_SCRIPT = String.raw`
+import os,sys,json,pathlib
+a=json.load(sys.stdin)
+root=pathlib.Path.cwd().resolve()
+f=(root/a['path']).resolve()
+assert f.is_relative_to(root) and f.is_file(), 'File is outside workspace or missing'
+s=f.stat(); count=size=latest=0
+if a['assets']:
+    for folder,names,files in os.walk(f.parent,followlinks=False):
+        names[:]=[n for n in names if not n.startswith('.') and n not in ('node_modules','__pycache__','venv')]
+        if len(pathlib.Path(folder).relative_to(f.parent).parts)>=3: names[:]=[]
+        for name in files:
+            if name.rsplit('.',1)[-1].lower() not in a['assets'] or count>=400: continue
+            try: t=os.lstat(os.path.join(folder,name))
+            except OSError: continue
+            count+=1; size+=t.st_size; latest=max(latest,t.st_mtime_ns)
+print(json.dumps({'file':'%d:%d'%(s.st_size,s.st_mtime_ns),'around':'%d:%d:%d'%(count,size,latest) if a['assets'] else ''}))
+`;
 export const WORKSPACE_DIRECTORY_SCRIPT = String.raw`
 import os,sys,json,pathlib,datetime
 a=json.load(sys.stdin)

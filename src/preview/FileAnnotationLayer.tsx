@@ -4,13 +4,19 @@ import { nextPinNumber, PIN, pinColor, pinNumber, straightStroke } from '../../s
 import type { AnnotationTool, PreviewAnnotation, PreviewMode } from '../../shared/types/preview-editor-types';
 import { usePreviewRuntime } from './preview-runtime';
 import { formatPinTimecode } from './preview-utils';
+import { textIndex, textMatches } from './text-index';
+/** What the panel asks of the pins: replace them all, or say where a rectangle on screen lies in the content. */
+export interface FilePins {
+  update: (value: PreviewAnnotation[]) => void;
+  place: (rect: DOMRect) => Pick<PreviewAnnotation, 'x' | 'y' | 'w' | 'h' | 'page'> | undefined;
+}
 /**
  * Comment pins over a file preview (PDF page, image, document, code). The select tool drops a pin where it is
  * clicked or around a dragged region; the pen draws, and a straight stroke becomes an arrow. Each pin is numbered.
  */
 export function FileAnnotationLayer({
   itemId,
-  revision,
+  contentSeq,
   mode,
   tool,
   onChange,
@@ -25,11 +31,12 @@ export function FileAnnotationLayer({
   initialCache?: Record<string, PreviewAnnotation[]>;
   onCacheChange?: (value: Record<string, PreviewAnnotation[]>) => void;
   itemId: string;
-  revision: string;
+  /** Rises when a newer version of the file is shown in place. */
+  contentSeq: number;
   mode: PreviewMode;
   tool: AnnotationTool;
   onChange: (value: PreviewAnnotation[]) => void;
-  register: (update: (value: PreviewAnnotation[]) => void) => () => void;
+  register: (pins: FilePins) => () => void;
 }) {
   const runtime = usePreviewRuntime();
   const root = useRef<SVGSVGElement>(null),
@@ -55,12 +62,68 @@ export function FileAnnotationLayer({
     drawing = useRef<PreviewAnnotation | undefined>(undefined),
     latestShape = useRef<PreviewAnnotation | undefined>(undefined),
     pointer = useRef<number | undefined>(undefined);
+  const marksRef = useRef(marks);
+  marksRef.current = marks;
   const update = (value: PreviewAnnotation[]) => {
     cache.current.set(targets.current.key, value);
     setMarks(value);
     onCacheChange?.(Object.fromEntries(cache.current));
   };
-  useEffect(() => register(update), [register]);
+  const shownPage = () =>
+    Number(
+      root.current?.closest('.fp-content')?.querySelector<HTMLElement>('[data-preview-page]')?.dataset.previewPage,
+    ) || undefined;
+  const place = (rect: { x: number; y: number; width: number; height: number }) => {
+    const target = targets.current;
+    if (!target.key) return undefined;
+    const within = (value: number) => Math.max(0, Math.min(1, value)),
+      x = within((rect.x - target.x) / target.width),
+      y = within((rect.y - target.y) / target.height),
+      page = shownPage();
+    return {
+      x,
+      y,
+      w: within((rect.x + rect.width - target.x) / target.width) - x,
+      h: within((rect.y + rect.height - target.y) / target.height) - y,
+      ...(page ? { page } : {}),
+    };
+  };
+  useEffect(() => register({ update, place }), [register]);
+  // A comment on words moves with them when the file is rewritten around them. Words that are gone leave it in place.
+  useEffect(() => {
+    if (!contentSeq) return;
+    const frame = requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const text = root.current?.closest('.fp-content')?.querySelector('.fp-paper,.fp-lines');
+        const quotes = marksRef.current.filter((mark) => mark.quote && !mark.cells);
+        if (!text || !quotes.length) return;
+        const box = text.getBoundingClientRect();
+        targets.current = { ...targets.current, x: box.x, y: box.y, width: box.width, height: box.height };
+        const index = textIndex(text);
+        let moved = false;
+        const next = marksRef.current.map((mark) => {
+          if (!quotes.includes(mark)) return mark;
+          const spots = textMatches(index.text, mark.elementText!, 50).map(({ from, to }) => {
+            const range = index.range(from, to),
+              line = Number(range.startContainer.parentElement?.closest<HTMLElement>('[data-line]')?.dataset.line);
+            return { at: place(range.getBoundingClientRect())!, line };
+          });
+          if (!spots.length) return mark;
+          const best = spots.reduce((a, b) => (Math.abs(b.at.y - mark.y) < Math.abs(a.at.y - mark.y) ? b : a));
+          moved = true;
+          return {
+            ...mark,
+            ...best.at,
+            ...(mark.lines && best.line
+              ? { lines: { from: best.line, to: best.line + mark.lines.to - mark.lines.from } }
+              : {}),
+          };
+        });
+        if (moved) update(next);
+      }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [contentSeq]);
   useEffect(() => onChange(marks), [marks, onChange]);
   useLayoutEffect(() => {
     const svg = root.current,
@@ -76,7 +139,7 @@ export function FileAnnotationLayer({
           return;
         }
         const target = content.querySelector<HTMLElement>(
-          '.fp-pdf-viewport .fp-pdf-page,.fp-image-space img,.vp-media-surface,.vs-canvas-surface,.fp-code-text code,.fp-paper,.fp-csv,.cm-content',
+          '.fp-pdf-viewport .fp-pdf-page,.fp-image-frame,.vp-media-surface,.vs-canvas-surface,.fp-lines,.fp-paper,.fp-sheet-canvas,.cm-content',
         );
         if (!target) {
           setGeometry((old) => (old.enabled ? { ...old, enabled: false } : old));
@@ -98,7 +161,7 @@ export function FileAnnotationLayer({
         const a = target.getBoundingClientRect(),
           b = content.getBoundingClientRect(),
           page = content.querySelector<HTMLElement>('[data-preview-page]')?.dataset.previewPage || '1',
-          key = itemId + ':' + revision + ':' + page + ':' + (target.matches('.cm-content') ? 'editor' : 'preview');
+          key = itemId + ':' + page + ':' + (target.matches('.cm-content') ? 'editor' : 'preview');
         if (targets.current.key !== key) {
           targets.current.key = key;
           let value = cache.current.get(key);
@@ -164,7 +227,7 @@ export function FileAnnotationLayer({
       window.removeEventListener('resize', refresh);
       cancelAnimationFrame(frame);
     };
-  }, [itemId, revision]);
+  }, [itemId]);
   useEffect(() => {
     if (mode === 'annotate') return;
     const id = pointer.current;
@@ -320,7 +383,7 @@ export function FileAnnotationLayer({
     const wheel = (event: WheelEvent) => {
       const content = svg.closest('.fp-content'),
         view = content?.querySelector<HTMLElement>(
-          '.fp-pdf-viewport,.fp-image-stage,.cm-scroller,.fp-csv,.fp-document-stage',
+          '.fp-pdf-stage,.fp-image-stage,.cm-scroller,.fp-sheet,.fp-code-stage,.fp-document-stage',
         );
       if (!view) return;
       event.preventDefault();
@@ -371,11 +434,7 @@ export function FileAnnotationLayer({
         )
           return;
         const p = point(e),
-          page =
-            Number(
-              root.current?.closest('.fp-content')?.querySelector<HTMLElement>('[data-preview-page]')?.dataset
-                .previewPage,
-            ) || undefined;
+          page = shownPage();
         let timestampSec: number | undefined;
         if (target.isVideo) {
           runtime?.video?.pause();

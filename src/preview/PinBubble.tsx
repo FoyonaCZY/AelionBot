@@ -12,6 +12,8 @@ export interface PinBubbleActions {
   commit: (id: string, text: string) => void;
   close: () => void;
   remove: (id: string) => void;
+  /** Saves the text and sends this comment on its own, at once. */
+  submit?: (id: string, text: string) => void;
   /** Element pins on an editable page: opens the style panel on that element. */
   tune?: (id: string) => void;
 }
@@ -73,9 +75,12 @@ export function PinBubble({
   mark,
   index,
   actions,
+  direct = false,
 }: {
   mark: PreviewAnnotation;
   index: number;
+  /** Opened by 让 Bot 改: finishing sends it instead of keeping it for the next message. */
+  direct?: boolean;
   actions: PinBubbleActions;
 }) {
   const words = usePinWords(),
@@ -89,8 +94,12 @@ export function PinBubble({
   textRef.current = text;
   actionsRef.current = actions;
   useEffect(() => setText(mark.text || ''), [mark.id]);
+  // Hidden until it has a place beside its pin, and what is hidden cannot take the focus.
+  const placed = Boolean(place);
   useEffect(() => {
-    input.current?.focus({ preventScroll: true });
+    if (placed) input.current?.focus({ preventScroll: true });
+  }, [mark.id, placed]);
+  useEffect(() => {
     // Leaving the bubble any way other than 好了 still keeps what was typed.
     const id = mark.id;
     return () => actionsRef.current.commit(id, textRef.current);
@@ -132,6 +141,10 @@ export function PinBubble({
     actions.commit(mark.id, text);
     actions.close();
   };
+  const finish = () => {
+    if (direct && text.trim()) actions.submit?.(mark.id, text);
+    else done();
+  };
   const state = words.state(mark.status);
   return (
     <div
@@ -169,7 +182,7 @@ export function PinBubble({
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
             event.preventDefault();
-            done();
+            finish();
           }
         }}
       />
@@ -203,9 +216,9 @@ export function PinBubble({
             <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
           </svg>
         </button>
-        <span className="pin-bubble-hint">{t('Enter 完成')}</span>
-        <button type="button" className="pin-bubble-done" onClick={done}>
-          {t('好了')}
+        <span className="pin-bubble-hint">{direct ? t('Enter 发送') : t('Enter 完成')}</span>
+        <button type="button" className="pin-bubble-done" disabled={direct && !text.trim()} onClick={finish}>
+          {direct ? t('发送') : t('好了')}
         </button>
       </footer>
     </div>

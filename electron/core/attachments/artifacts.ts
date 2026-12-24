@@ -7,7 +7,8 @@ import type { MediaStreamRegistry } from './media-stream';
 import { Store } from '../storage/store';
 import { officeExtensions, officePreview, OFFICE_PREVIEW_LIMIT } from '../designer/office-preview';
 import { VmController, shQuote } from '../vm/vm';
-import { WORKSPACE_DIRECTORY_SCRIPT } from '../host/workspace-directory';
+import { WORKSPACE_DIRECTORY_SCRIPT, WORKSPACE_FILE_STATE_SCRIPT } from '../host/workspace-directory';
+import type { PreviewFileState } from '../../../shared/preview/web-preview';
 import { isRunArtifact, type WorkspaceDirectory } from '../../../shared/preview/workspace-files';
 import { sourceTextFile } from '../../../shared/preview/source-language';
 import type { TextEdit } from '../../../shared/chat/editable-text';
@@ -32,6 +33,8 @@ export function artifactPath(value: string) {
 }
 import type { DesignerFiles } from '../designer/designer-files';
 import { AppError } from '../../../shared/errors';
+/** What a web page is made of besides its own HTML. */
+const PAGE_ASSETS = 'css js mjs json svg png jpg jpeg webp gif avif woff woff2 ttf otf'.split(' ');
 export class ArtifactService {
   designerFiles?: DesignerFiles;
   mediaStreams?: MediaStreamRegistry;
@@ -105,6 +108,33 @@ export class ArtifactService {
     if (checkpoint) checkpoints.vmReceipt(checkpoint, receipt.sha256);
     return editableText(bytes, source.path);
   }
+  /**
+   * What the file looks like on disk now, for a preview that is open on it. The work computer is only asked while the
+   * Bot is at work there: asking costs a command, and nothing else writes to it behind the preview's back.
+   */
+  async fileState(botId: string, path: string): Promise<PreviewFileState | null> {
+    this.store.bot(botId);
+    path = artifactPath(path);
+    const assets = /\.html?$/i.test(path) ? PAGE_ASSETS : [];
+    const local = this.local(botId, path);
+    if (local) return local.fileState(botId, path, assets);
+    const now = Date.now(),
+      working = this.store.data.runs.some((run) => run.botId === botId && run.status === 'running');
+    if (working) this.lastWork.set(botId, now);
+    // The last write often lands just before the run ends.
+    if (this.vm.state.status !== 'ready' || now - (this.lastWork.get(botId) || 0) > 8000) return null;
+    try {
+      const result = await this.vm.executePython(
+        WORKSPACE_FILE_STATE_SCRIPT,
+        Buffer.from(JSON.stringify({ path, assets })),
+        botId,
+      );
+      return result.exitCode === 0 ? JSON.parse(result.stdout) : null;
+    } catch {
+      return null;
+    }
+  }
+  private lastWork = new Map<string, number>();
   async directory(botId: string, path = ''): Promise<WorkspaceDirectory> {
     this.store.bot(botId);
     if (path) path = artifactPath(path);

@@ -7,6 +7,8 @@ import { sourceTextFile } from '../../shared/preview/source-language';
 export function previewForConversation(requests: AgentPreviewRequest[], scope: AttachmentScope) {
   return requests.find((request) => request.scope.kind === scope.kind && request.scope.id === scope.id);
 }
+/** The same page keeps its tab and its comments however often it is opened. */
+export const webItemId = (botId: string, url: string) => `web:${botId}:${url}`;
 export function previewItemFromEntry(entry: PreviewHistoryEntry): PreviewItem {
   if (entry.videoProjectId) {
     const projectId = entry.videoProjectId;
@@ -25,7 +27,7 @@ export function previewItemFromEntry(entry: PreviewHistoryEntry): PreviewItem {
   const target = entry.target;
   if (target.kind === 'url')
     return {
-      id: 'web:' + entry.id,
+      id: webItemId(entry.botId, target.url),
       directoryBotId: entry.botId,
       name: entry.name,
       size: 0,

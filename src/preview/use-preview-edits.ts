@@ -30,6 +30,11 @@ export function usePreviewEdits(externalDirty = false) {
   const dirty = Object.values(drafts).some(draftChanged),
     saving = Object.values(drafts).some((d) => d.saving);
   useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
     void window.aelion.setPreviewDirty?.(dirty || externalDirty).catch(() => {});
   }, [dirty, externalDirty]);
   useEffect(
@@ -136,6 +141,8 @@ export function usePreviewEdits(externalDirty = false) {
   };
   return {
     drafts,
+    /** The draft as it is this moment, for code that has waited since the last render. */
+    latest: (id: string): PreviewDraft | undefined => ref.current[id],
     dirty,
     saving,
     saved: (item: PreviewItem, value: EditableText) =>

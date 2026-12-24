@@ -16,7 +16,14 @@ export interface PreviewAnnotation {
   sourceWidth?: number;
   sourceHeight?: number;
   elementLabel?: string;
+  /** The words pointed at: an element's own text, or what was selected in a document, a source file or a table. */
   elementText?: string;
+  /** Made from a selection in a file: `elementText` is what was selected, not what an element or a region holds. */
+  quote?: true;
+  /** Selected source lines, counted from 1. */
+  lines?: { from: number; to: number };
+  /** Selected cells of a table, as a spreadsheet names them: B3 or B3:D5, the header row being row 1. */
+  cells?: string;
   id: string;
   type: AnnotationTool;
   x: number;

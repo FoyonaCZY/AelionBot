@@ -1,15 +1,16 @@
 .workspace-file-tree {
   min-width: 0;
+  color: var(--text-secondary);
   font-family: var(--font-ui);
-  color: light-dark(#525252, #d1d1d1);
 }
 .workspace-file-tree > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 11px 14px;
+  height: var(--size-sm);
+  padding: 0 2px 0 10px;
+  color: var(--text-muted);
   font-size: var(--text-caption);
-  color: light-dark(#838383, #a0a0a0);
 }
 .workspace-file-tree > header button {
   display: grid;
@@ -20,61 +21,96 @@
   color: inherit;
 }
 .workspace-file-tree > header button:hover {
-  background: light-dark(#e7edf4, #363636);
+  background: var(--surface-hover);
+  color: var(--text-ink);
+}
+.wft-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  margin: 4px 2px 8px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+:root .workspace-file-tree .wft-search > input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  color: var(--text-ink);
+  font-size: var(--text-caption);
 }
 .wft-list {
-  list-style: none;
   margin: 0;
   padding: 0;
+  list-style: none;
 }
 .wft-entry {
   display: flex;
   align-items: center;
   gap: 7px;
   width: 100%;
-  min-height: 35px;
-  padding: 7px 10px;
+  min-height: 30px;
+  padding: 3px 10px;
   border: 0;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
   background: transparent;
-  text-align: left;
   color: inherit;
   font-size: var(--text-caption);
   font-weight: var(--weight-body);
+  text-align: left;
 }
-.wft-entry > span:last-child {
+.wft-name {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wft-name > small {
+  margin-left: 7px;
+  color: var(--text-muted);
+  font-size: var(--text-micro);
 }
 .wft-entry > svg {
-  flex-shrink: 0;
-  color: light-dark(#939393, #aaaaaa);
+  flex: none;
+  color: var(--text-muted);
+}
+.wft-entry > .file-kind-icon {
+  color: var(--file-ink);
 }
 .wft-entry:hover {
-  background: light-dark(#edf1f7, #313131);
+  background: var(--surface-hover);
 }
 .wft-entry.is-current {
-  background: light-dark(#e2e9f3, #424242);
-  color: light-dark(#626262, #d7e3f2);
+  background: var(--surface-selected);
+  color: var(--text-ink);
 }
 .wft-chevron {
   display: grid;
   place-items: center;
-  flex-shrink: 0;
+  flex: none;
   width: 11px;
-  color: light-dark(#9c9c9c, #b2b2b2);
+  color: var(--text-muted);
+  transition: rotate var(--motion-fast);
 }
 .wft-chevron.is-open {
-  transform: rotate(90deg);
+  rotate: 90deg;
 }
 .wft-state {
-  padding: 10px 15px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
   font-size: var(--text-caption);
   line-height: 1.7;
-  color: light-dark(#8d8d8d, #b7b7b7);
-  overflow-wrap: anywhere;
 }
 .wft-state button {
   margin-left: 9px;
@@ -88,51 +124,7 @@
 .file-browser-modal .workspace-file-tree {
   min-height: 220px;
 }
-.fp-workspace {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  position: relative;
-}
-.fp-workspace > .fp-content {
-  min-width: 0;
-  flex: 1;
-}
-.fp-directory {
-  width: 240px;
-  flex-shrink: 0;
-  border-right: 1px solid #ffffff12;
-  background: #262626;
-  min-height: 0;
-  overflow: auto;
-  padding: 103px 8px 18px;
-  scrollbar-width: thin;
-  scrollbar-color: #4f4f4f transparent;
-}
-.fp-session-file {
-  display: block;
-  width: 100%;
-  padding: 9px 10px;
-  text-align: left;
-  font-size: var(--text-caption);
-  color: #c0c0c0;
-  border-radius: var(--radius-xs);
-  overflow-wrap: anywhere;
-}
-.fp-session-file[aria-current='page'] {
-  background: #3e3e3e;
-  color: #d8e1ed;
-}
 @media (max-width: 700px) {
-  .fp-directory {
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: min(280px, 88%);
-    z-index: 8;
-    padding-top: 96px;
-    box-shadow: 8px 0 30px #0003;
-  }
   .modal.file-browser-modal {
     width: 100%;
   }

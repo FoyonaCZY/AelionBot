@@ -1,24 +1,13 @@
-.fp-layer.has-export-status {
-  --fp-export-status-height: 64px;
-  --fp-chrome-height: calc(
-    var(--fp-top-inset, 0px) + var(--fp-header-height) + var(--fp-tools-height) + var(--fp-export-status-height)
-  );
-}
 .fp-export-status {
-  position: absolute;
-  z-index: 10;
-  left: 0;
-  right: 0;
-  top: calc(var(--fp-top-inset, 0px) + var(--fp-header-height) + var(--fp-tools-height));
-  height: var(--fp-export-status-height);
   display: flex;
   align-items: center;
+  flex: none;
   gap: 10px;
-  padding: 8px 14px;
-  background: #f4f8fd;
-  border-bottom: 1px solid #dce6f1;
-  color: #365c83;
-  color-scheme: light;
+  min-height: 52px;
+  padding: 8px 14px 8px 16px;
+  border-bottom: 1px solid var(--pv-line);
+  background: light-dark(#f4f8fd, #232c38);
+  color: light-dark(#365c83, #b7cfe8);
 }
 .fp-export-status-copy {
   flex: 1;
@@ -38,39 +27,33 @@
   max-height: 32px;
   overflow: auto;
   overflow-wrap: anywhere;
-  color: #657487;
+  color: inherit;
+  opacity: 0.8;
   scrollbar-width: thin;
 }
 .fp-export-status.is-error {
-  background: #fff4f1;
-  border-color: #eedbd5;
-  color: #9b4634;
-}
-.fp-export-status.is-error .fp-export-status-copy > span {
-  color: #8b6056;
+  background: light-dark(#fff4f1, #3a2825);
+  color: light-dark(#9b4634, #efbba9);
 }
 .fp-export-status.is-success {
-  background: #f2f8f4;
-  border-color: #dbe9df;
-  color: #386d49;
+  background: light-dark(#f2f8f4, #22322a);
+  color: light-dark(#386d49, #a9d6ba);
 }
 .fp-export-status.is-cancelled {
-  background: #f7f8fa;
-  border-color: #e4e8ed;
-  color: #697583;
+  background: var(--pv-bg);
+  color: var(--pv-muted);
 }
 .fp-export-status > button {
   flex-shrink: 0;
-  border: 1px solid currentColor;
-  border-radius: var(--radius-xs);
-  background: transparent;
+  height: var(--size-sm);
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
   color: inherit;
-  padding: 4px 9px;
   font-size: var(--text-caption);
   cursor: pointer;
 }
 .fp-export-status > button:hover {
-  background: #ffffffa6;
+  background: var(--surface-hover);
 }
 .fp-export-status > button:focus-visible {
   outline: 2px solid var(--ctl-accent-ring);
@@ -93,15 +76,13 @@
   flex-shrink: 0;
   width: 14px;
   height: 14px;
-  border: 1.5px solid #b8cde2;
-  border-top-color: #376894;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
   border-radius: 50%;
   animation: motion-spin 0.8s linear infinite;
 }
-.fp-layer .fp-header .fp-actions .fp-export-trigger[aria-busy='true'] {
+.fp-export-trigger[aria-busy='true'] {
   opacity: 1;
-  color: #365c83;
-  background: #f1f6fc;
 }
 
 @media (prefers-reduced-motion: reduce) {

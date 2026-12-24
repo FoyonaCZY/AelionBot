@@ -17,6 +17,7 @@ import type { Store } from '../storage/store';
 import type { DesignStore } from './design-store';
 import type { DesignSession } from '../../../shared/types/designer-types';
 import type { WorkspaceDirectory } from '../../../shared/preview/workspace-files';
+import type { PreviewFileState } from '../../../shared/preview/web-preview';
 import type { TextEdit } from '../../../shared/chat/editable-text';
 import { editableText, editedBytes } from '../preview/preview-editing';
 import { AppError } from '../../../shared/errors';
@@ -168,6 +169,36 @@ export class DesignerFiles {
     const bytes = editedBytes(edit.content, source);
     this.write(session, path, bytes, createHash('sha256').update(source).digest('hex'));
     return editableText(bytes, path);
+  }
+  /** The size and time of a file and, for a web page, of the assets around it (see ArtifactService.fileState). */
+  async fileState(botId: string, path: string, assets: string[]): Promise<PreviewFileState | null> {
+    const file = this.absolute(this.find(botId, path), path),
+      stat = statSync(file, { throwIfNoEntry: false });
+    if (!stat?.isFile()) return null;
+    let count = 0,
+      size = 0,
+      latest = 0;
+    const visit = (folder: string, depth: number) => {
+      for (const entry of readdirSync(folder, { withFileTypes: true })) {
+        if (count >= 400) return;
+        if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
+        const target = join(folder, entry.name);
+        if (entry.isDirectory()) {
+          if (depth < 3 && !['node_modules', '__pycache__', 'venv'].includes(entry.name)) visit(target, depth + 1);
+        } else if (assets.includes(entry.name.split('.').at(-1)!.toLowerCase())) {
+          const asset = statSync(target, { throwIfNoEntry: false });
+          if (!asset) continue;
+          count++;
+          size += asset.size;
+          latest = Math.max(latest, asset.mtimeMs);
+        }
+      }
+    };
+    if (assets.length) visit(dirname(file), 0);
+    return {
+      file: stat.size + ':' + stat.mtimeMs,
+      around: assets.length ? [count, size, latest].join(':') : '',
+    };
   }
   async directory(botId: string, path = ''): Promise<WorkspaceDirectory> {
     this.store.bot(botId);

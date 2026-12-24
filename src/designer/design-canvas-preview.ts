@@ -104,7 +104,8 @@ export function useDesignCanvasSync(
       0,
       items.findIndex((item) => item.id === shownItemId),
     );
-    open(items, index, { scope: designPreviewScope(task) });
+    // A rewritten page refreshes itself (use-preview-watch.ts); only another page needs opening.
+    if (items[index] && items[index].id !== shownItemId) open(items, index, { scope: designPreviewScope(task) });
   }, [task?.id, files, task?.artifacts, shownItemId, open]);
   return files;
 }

@@ -79,9 +79,14 @@
   }
 }
 
-/* Beside a docked preview the chat is a card of its own on a plain ground (preview-workbench.css). */
+/* Beside a docked preview the chat is a rail on the frame (preview-workbench.css). Its messages scroll over it, so the
+   Bot's colour is one even tint here: a gradient would show where the list ends. */
 @media (min-width: 1000px) {
-  body:has(.fp-panel[data-layout='docked']) .app-shell::before {
+  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] {
+    --rail: color-mix(in oklab, var(--frame-accent, transparent) 5%, var(--surface-frame));
+    background: var(--rail);
+  }
+  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat']::before {
     display: none;
   }
 }
@@ -206,6 +211,10 @@ body:has(.plugins-layer, .settings-backdrop) .mcp-snippet-backdrop {
     .settings-filters,
     .media-use-tabs,
     .scheduled-filters,
+    .fp-mode,
+    .fp-widths,
+    .fp-tabs,
+    .fp-outline,
     .settings-rail,
     .bot-list,
     .memory-scopes
@@ -233,6 +242,10 @@ body:has(.plugins-layer, .settings-backdrop) .mcp-snippet-backdrop {
     .settings-filters,
     .media-use-tabs,
     .scheduled-filters,
+    .fp-mode,
+    .fp-widths,
+    .fp-tabs,
+    .fp-outline,
     .memory-scopes
   )
   > button:is(
@@ -244,7 +257,8 @@ body:has(.plugins-layer, .settings-backdrop) .mcp-snippet-backdrop {
     .selected
   ),
 :root .settings-rail :is(.settings-nav-item, .settings-me).active,
-:root .bot-list :is(.bot-item, .session-item).selected {
+:root .bot-list :is(.bot-item, .session-item).selected,
+:root .fp-tabs > .fp-tab.selected {
   anchor-name: --chosen;
   background: transparent !important;
   box-shadow: none !important;
@@ -268,6 +282,10 @@ body:has(.plugins-layer, .settings-backdrop) .mcp-snippet-backdrop {
     .settings-filters,
     .media-use-tabs,
     .scheduled-filters,
+    .fp-mode,
+    .fp-widths,
+    .fp-tabs,
+    .fp-outline,
     .memory-scopes
   ):has(
     > button:is(
@@ -280,7 +298,8 @@ body:has(.plugins-layer, .settings-backdrop) .mcp-snippet-backdrop {
       )
   )::before,
 :root .settings-rail:has(.active)::before,
-:root .bot-list:has(:is(.bot-item, .session-item).selected)::before {
+:root .bot-list:has(:is(.bot-item, .session-item).selected)::before,
+:root .fp-tabs:has(> .selected)::before {
   content: '';
   position: absolute;
   z-index: -1;
@@ -293,7 +312,7 @@ body:has(.plugins-layer, .settings-backdrop) .mcp-snippet-backdrop {
   background: var(--ctl-raised);
   pointer-events: none;
 }
-:root :is(.settings-rail, .bot-list, .memory-scopes) {
+:root :is(.settings-rail, .bot-list, .memory-scopes, .fp-tabs, .fp-outline) {
   --chosen-radius: var(--radius-md);
 }
 :root .bot-list::before {
@@ -312,7 +331,9 @@ body:has(.plugins-layer, .settings-backdrop) .mcp-snippet-backdrop {
     .scheduled-trigger-kinds,
     .memory-tabs,
     .memory-views,
-    .vc-seg
+    .vc-seg,
+    .fp-mode,
+    .fp-widths
   )::before {
   background: var(--ctl-key) !important;
   box-shadow: var(--ctl-key-shadow);
@@ -341,8 +362,16 @@ body:has(.plugins-layer, .settings-backdrop) .mcp-snippet-backdrop {
       .settings-filters,
       .media-use-tabs,
       .scheduled-filters,
+      .fp-mode,
+      .fp-widths,
+      .fp-tabs,
+      .fp-outline,
       .media-use-tabs,
       .scheduled-filters,
+      .fp-mode,
+      .fp-widths,
+      .fp-tabs,
+      .fp-outline,
       .settings-rail,
       .bot-list,
       .memory-scopes

@@ -128,7 +128,7 @@ export function PreviewFeedback({
       await paint();
       const snapshot = await captureState?.(),
         all = snapshot?.annotations || annotations,
-        marks = unsentPins(all),
+        marks = unsentPins(all).filter((mark) => !extras?.pins || extras.pins.includes(mark.id)),
         message = submittedText.trim()
           ? submittedText
           : marks.some((mark) => mark.text?.trim())
@@ -230,8 +230,8 @@ export function PreviewFeedback({
     };
   }, [workbench?.registerSender, registerSend, scope.kind, scope.id, item.id]);
   return (
-    <div className={`fp-feedback-wrap ${composer ? '' : 'is-captions'}`} ref={wrapper} hidden={!composer && !status}>
-      {status && (
+    <div className={`fp-feedback-wrap ${composer ? '' : 'is-captions'}`} ref={wrapper} hidden={!composer && !failed}>
+      {status && (composer || failed) && (
         <div className={`fp-feedback-status ${failed ? 'is-error' : ''}`} role={failed ? 'alert' : 'status'}>
           {status}
         </div>

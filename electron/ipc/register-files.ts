@@ -19,6 +19,7 @@ export function registerFiles(ctx: IpcContext) {
     return files;
   });
   handle('previewFile', async (input) => ctx.artifacts.preview(String(input?.botId), String(input?.path)));
+  handle('previewFileState', (input) => ctx.artifacts.fileState(String(input?.botId), String(input?.path)));
   handle('setPreviewDirty', (dirty) => {
     if (typeof dirty !== 'boolean') throw Error('无效编辑状态');
     ctx.previewDirty = dirty;

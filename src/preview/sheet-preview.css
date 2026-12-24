@@ -1,0 +1,255 @@
+/* A CSV file as a sheet (SheetPreview.tsx). Only the rows in view exist; each is placed by its number. */
+.fp-sheet {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  background: var(--pv-bg);
+  color: var(--pv-ink);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  scrollbar-width: thin;
+  user-select: none;
+  --sheet-line: light-dark(#eeeef0, #323235);
+}
+.fp-sheet-canvas {
+  position: relative;
+  min-width: 100%;
+  margin-bottom: 76px;
+}
+.fp-sheet-head,
+.fp-sheet-row {
+  display: grid;
+  width: max-content;
+  min-width: 100%;
+}
+.fp-sheet-head {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  height: 36px;
+  background: var(--pv-bg);
+  box-shadow: 0 1px 0 var(--pv-line);
+}
+.fp-sheet-row {
+  position: absolute;
+  left: 0;
+  height: 32px;
+  background: var(--pv-bg);
+}
+.fp-sheet-row > span {
+  overflow: hidden;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--sheet-line);
+  background: inherit;
+  line-height: 31px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-sheet-row > .is-number {
+  text-align: right;
+}
+/* A pinned cell that clips itself is painted on its own, row after row, in gray text. What is in it clips instead. */
+.fp-sheet-row > :is(.is-first, .fp-sheet-n) {
+  overflow: visible;
+}
+.fp-sheet-row > .is-first > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.fp-sheet-row, .fp-sheet-head) > :is(.is-first, .fp-sheet-n) {
+  position: sticky;
+  z-index: 1;
+}
+:is(.fp-sheet-row, .fp-sheet-head) > .is-first {
+  /* A border, not a shadow: what sticks out of a pinned cell costs its text its ClearType. */
+  border-right: 1px solid var(--sheet-line);
+}
+:is(.fp-sheet-row, .fp-sheet-head) > .fp-sheet-n {
+  left: 0;
+  padding: 0 8px 0 0;
+  background: var(--pv-bg);
+  color: var(--src-faint, var(--pv-muted));
+  font-size: var(--text-micro);
+  text-align: right;
+}
+.fp-sheet-row:hover {
+  background: light-dark(#f8f8f9, #28282b);
+}
+.fp-sheet-row > [aria-selected] {
+  background: light-dark(#e6effb, #2f3f55);
+}
+.fp-sheet-row[data-changed] {
+  background: light-dark(#eaf5ef, #263a31);
+}
+.fp-sheet-row[data-changed] > .fp-sheet-n {
+  box-shadow: inset 3px 0 0 var(--fp-new);
+}
+.fp-sheet-row > [data-changed] {
+  background: light-dark(#dcf0e6, #2b4638);
+}
+.fp-sheet-row > [data-hit] {
+  background: light-dark(#fff1c2, #55491f);
+}
+.fp-sheet-row > [data-hit='now'] {
+  background: light-dark(#ffc566, #a36d10);
+}
+.fp-sheet-th {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  background: var(--pv-bg);
+}
+.fp-sheet-sort {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px 0 12px;
+  color: var(--pv-title);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-heading);
+  text-align: left;
+}
+.fp-sheet-sort > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-sheet-sort > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--pv-accent);
+}
+/* A heading of numbers ends where they end, with its filter on the other side. */
+.fp-sheet-th.is-number {
+  flex-direction: row-reverse;
+}
+.fp-sheet-th.is-number > .fp-sheet-sort {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+  padding: 0 12px 0 2px;
+}
+.fp-sheet-th.is-number > .fp-sheet-filter {
+  margin: 0 0 0 6px;
+}
+.fp-sheet-filter {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  color: var(--pv-muted);
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+.fp-sheet-filter > svg {
+  width: 13px;
+  height: 13px;
+}
+.fp-sheet-th:hover > .fp-sheet-filter,
+.fp-sheet-filter:is(:focus-visible, [aria-pressed='true']) {
+  opacity: 1;
+}
+.fp-sheet-filter[aria-pressed='true'] {
+  color: var(--pv-accent);
+}
+.fp-sheet-filter:hover {
+  background: var(--pv-hover);
+}
+.fp-sheet-resize {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: -4px;
+  bottom: 8px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.fp-sheet-resize::after {
+  content: '';
+  position: absolute;
+  inset: 0 3px 0 4px;
+  background: var(--sheet-line);
+}
+.fp-sheet-resize:is(:hover, :active)::after {
+  background: var(--pv-accent);
+}
+.fp-sheet-none {
+  position: sticky;
+  left: 0;
+  padding: 40px;
+  color: var(--pv-muted);
+  font-size: var(--text-small);
+  text-align: center;
+}
+.fp-filter-menu {
+  width: 240px;
+}
+:root .fp-filter-menu > input {
+  width: 100%;
+  height: var(--size-md);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-hover);
+  box-shadow: none;
+  outline: none;
+  color: var(--text-ink);
+  font-size: var(--text-small);
+}
+.fp-filter-values {
+  max-height: 220px;
+  margin-top: 6px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.fp-filter-values > label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-caption);
+}
+.fp-filter-values > label:hover {
+  background: var(--surface-hover);
+}
+.fp-filter-values > label > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-filter-values small {
+  color: var(--text-muted);
+  font-size: var(--text-micro);
+}
+.fp-filter-menu > footer {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.fp-filter-menu > footer > button {
+  flex: 1;
+  height: var(--size-sm);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+}
+.fp-filter-menu > footer > button:hover {
+  background: var(--surface-hover);
+}

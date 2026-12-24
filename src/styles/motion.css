@@ -353,19 +353,19 @@
   }
   /* Popover-API menus live in the top layer and animate both ways without Presence. They are placed from their
      own size as they open, so they only fade. */
-  :is(.fp-export-menu, .fp-open-menu, .preview-picker-popover, .work-menu-list, .aelion-combobox-list) {
+  :is(.fp-export-menu, .fp-menu, .preview-picker-popover, .work-menu-list, .aelion-combobox-list) {
     opacity: 0;
     transition:
       opacity var(--motion-exit) ease,
       overlay var(--motion-exit) allow-discrete,
       display var(--motion-exit) allow-discrete;
   }
-  :is(.fp-export-menu, .fp-open-menu, .preview-picker-popover, .work-menu-list, .aelion-combobox-list):popover-open {
+  :is(.fp-export-menu, .fp-menu, .preview-picker-popover, .work-menu-list, .aelion-combobox-list):popover-open {
     opacity: 1;
     transition-duration: var(--motion-menu);
   }
   @starting-style {
-    :is(.fp-export-menu, .fp-open-menu, .preview-picker-popover, .work-menu-list, .aelion-combobox-list):popover-open {
+    :is(.fp-export-menu, .fp-menu, .preview-picker-popover, .work-menu-list, .aelion-combobox-list):popover-open {
       opacity: 0;
     }
   }
@@ -376,6 +376,12 @@
   }
   .motion-presence[data-leaving] :is(.toast, .vc-toast) {
     animation: motion-toast-out var(--motion-exit) var(--motion-exit-ease) forwards;
+  }
+  .fp-pick {
+    animation: motion-menu-in var(--motion-menu) var(--motion-ease) backwards;
+  }
+  :is(.fp-content > .fp-find, .fp-stale) {
+    animation: motion-notice-in var(--motion-spring-time) var(--motion-spring) backwards;
   }
   .interaction-notification {
     animation: motion-notice-in var(--motion-spring-time) var(--motion-spring) backwards;
