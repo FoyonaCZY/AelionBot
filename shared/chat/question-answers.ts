@@ -76,15 +76,13 @@ export function readableQuestionAnswer(content: string): string {
     return content;
   }
 }
+/** The tools whose result names the question an answer belongs to. */
+export const QUESTION_TOOLS = ['request_user_input', 'user_input_wait'];
 export function questionToolMessage<
   T extends { id: string; botId: string; role: string; tool?: string; content: string },
 >(messages: T[], botId: string, requestId: string) {
   return [...messages].reverse().find((message) => {
-    if (
-      message.botId !== botId ||
-      message.role !== 'tool' ||
-      !['request_user_input', 'user_input_wait'].includes(message.tool || '')
-    )
+    if (message.botId !== botId || message.role !== 'tool' || !QUESTION_TOOLS.includes(message.tool || ''))
       return false;
     try {
       const body = JSON.parse(message.content);

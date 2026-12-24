@@ -44,7 +44,7 @@
 }
 /* A docked preview owns the right-hand window controls; chat stays compact. */
 @media (min-width: 1000px) {
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] > .conversation {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] > .conversation {
     --conversation-caption-space: 0px;
   }
 }

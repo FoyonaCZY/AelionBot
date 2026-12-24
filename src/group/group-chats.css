@@ -478,12 +478,10 @@
 .interaction-notification.group-notification {
   top: 60px;
 }
-.app-shell:has(.interaction-notification:not(.peer-notification):not(.group-notification)) .group-notification,
-.app-shell:has(.peer-notification) .group-notification {
+body:is([data-request-notice], [data-peer-notice]) .app-shell .group-notification {
   top: 132px;
 }
-.app-shell:has(.interaction-notification:not(.peer-notification):not(.group-notification)):has(.peer-notification)
-  .group-notification {
+body[data-request-notice][data-peer-notice] .app-shell .group-notification {
   top: 204px;
 }
 @media (max-width: 900px) {
@@ -619,7 +617,7 @@
 }
 /* The work computer card floats over the same corner: the panel opens beside it, not under it. */
 @media (min-width: 901px) {
-  .app-shell:has(> .details.computer-details:not(.is-closed)) .gp-panel {
+  body[data-computer-card='open'][data-computer-card] .app-shell .gp-panel {
     right: calc(var(--computer-card-width) + var(--computer-card-gap) + 12px);
     width: min(420px, calc(100% - var(--computer-card-width) - var(--computer-card-gap) - 24px));
   }

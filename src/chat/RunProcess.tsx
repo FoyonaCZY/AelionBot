@@ -18,6 +18,7 @@ import { ScreenshotImage } from './ScreenshotImage';
 import { useI18n } from '../i18n';
 import { shallowEqual } from '../ui/equality';
 import { REVEAL_MESSAGE_EVENT } from './reveal-message';
+import { useFullMessages } from './use-full-messages';
 import { useCollapse } from '../ui/use-collapse';
 import { useFilePreview, type PreviewItem } from '../preview/FilePreviewContext';
 import './run-process.css';
@@ -127,7 +128,11 @@ function ToolStep({ message }: { message: ChatMessage }) {
         <div className="ui-collapse" data-closing={body.closing || undefined}>
           <div>
             <div className="run-step-body" id={bodyId}>
-              <ToolDetails message={message} />
+              {message.heldBack ? (
+                <p className="detail-pending">{t('正在读取完整结果…')}</p>
+              ) : (
+                <ToolDetails message={message} />
+              )}
             </div>
           </div>
         </div>
@@ -221,7 +226,13 @@ function RunProcessView({ steps: allSteps, running, startedAt, durationMs }: Run
     wasRunning = useRef(running),
     elapsed = useElapsed(running ? startedAt : undefined),
     sheet = useCollapse(expanded),
-    openImages = useOpenImages();
+    openImages = useOpenImages(),
+    // The steps' results are read when the pointer or focus gets to the capsule, so they are there once it opens.
+    [near, setNear] = useState(false),
+    full = useFullMessages(
+      steps.flatMap((step) => (step.kind === 'tool' ? [step.message] : [])),
+      near || sheet.mounted,
+    );
   // The answer takes over once the run ends: fold the process even if it was opened while working.
   useEffect(() => {
     if (wasRunning.current && !running) setExpanded(false);
@@ -242,14 +253,14 @@ function RunProcessView({ steps: allSteps, running, startedAt, durationMs }: Run
   const notes = running && !expanded ? visibleRunSteps(steps, { running, expanded: false, stepLimit: 0 }).steps : [];
   const renderStep = (step: RunStep) =>
     step.kind === 'tool' ? (
-      <ToolStep key={step.id} message={step.message} />
+      <ToolStep key={step.id} message={full(step.message)} />
     ) : step.kind === 'note' ? (
       <li key={step.id} className="run-step run-step-note">
         <NoteBubble message={step.message} />
       </li>
     ) : (
       <li key={step.id} className="run-step run-step-reasoning" data-message-id={step.message.id}>
-        <MessageReasoning reasoning={step.message.reasoning} />
+        <MessageReasoning reasoning={step.message.reasoning} message={step.message} />
       </li>
     );
   const overview = runOverview(steps),
@@ -276,6 +287,10 @@ function RunProcessView({ steps: allSteps, running, startedAt, durationMs }: Run
           aria-expanded={expanded}
           aria-controls={expanded ? listId : undefined}
           aria-label={[status, kinds, t(expanded ? '收起处理过程' : '展开处理过程')].filter(Boolean).join(' · ')}
+          onPointerEnter={() => setNear(true)}
+          onPointerLeave={() => setNear(false)}
+          onFocus={() => setNear(true)}
+          onBlur={() => setNear(false)}
           onClick={() => setExpanded(!expanded)}
         >
           <span className="run-process-status">

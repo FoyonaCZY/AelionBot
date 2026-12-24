@@ -2,17 +2,20 @@
  * The chat beside a docked preview: a narrow rail standing on the frame, with the preview as the sheet next to it.
  * It is the same conversation with less around it — no sidebar, no header actions, earlier replies cut to three lines.
  */
-body:has(.fp-panel[data-layout='docked']) {
-  --preview-chat-width: 344px;
+/* Not inherited: set on the two elements that use it, so dragging the divider restyles them and not the whole page. */
+@property --preview-chat-width {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 344px;
 }
 .preview-bot-switcher {
   display: none;
 }
 @media (min-width: 1000px) {
-  body:has(.fp-panel[data-layout='docked']) {
+  body[data-preview='docked'][data-preview] {
     background: var(--surface-frame) !important;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] {
     grid-template-columns: minmax(0, 1fr) !important;
     /* It reaches under the preview's round corners, so the frame's colour does too. */
     width: calc(var(--preview-chat-width) + 24px);
@@ -20,13 +23,13 @@ body:has(.fp-panel[data-layout='docked']) {
     height: 100vh;
     padding: 0 24px 0 0;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'][data-platform='darwin'] {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'][data-platform='darwin'] {
     padding-top: 40px;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] > :is(.sidebar, .computer-details, .details) {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] > :is(.sidebar, .computer-details, .details) {
     display: none;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] > .conversation {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] > .conversation {
     height: 100%;
     min-width: 0;
     min-height: 0;
@@ -37,78 +40,78 @@ body:has(.fp-panel[data-layout='docked']) {
     --conversation-canvas: var(--rail);
     --conversation-edge: var(--rail);
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] .chat-header {
     height: 46px;
     min-height: 46px;
     padding: 0 14px;
     border: 0;
     background: transparent;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header .bot-heading {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] .chat-header .bot-heading {
     display: flex;
     align-items: center;
     gap: 8px;
     min-width: 0;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header .bot-heading .avatar {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] .chat-header .bot-heading .avatar {
     width: 24px;
     height: 24px;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .chat-header .bot-heading strong {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] .chat-header .bot-heading strong {
     overflow: hidden;
     font-size: var(--text-small);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  body:has(.fp-panel[data-layout='docked'])
+  body[data-preview='docked'][data-preview]
     .app-shell[data-page='chat']
     .chat-header
     :is(.session-heading, .chat-heading-separator, .header-actions) {
     display: none;
   }
   /* The composer still floats over the end of the list, so keep the room it measures (use-floating-composer). */
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .messages {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] .messages {
     padding: 6px 12px calc(var(--composer-inset, 120px) + 14px);
     scroll-padding-bottom: calc(var(--composer-inset, 120px) + 14px);
     overflow-anchor: none;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .message-row {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] .message-row {
     margin: 9px 0;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .message-row:not(:last-child) .markdown {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] .message-row:not(:last-child) .markdown {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .bubble {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] .bubble {
     padding: 9px 12px;
     border-radius: var(--radius-lg);
     font-size: var(--text-small);
     line-height: 1.6;
   }
-  body:has(.fp-panel[data-layout='docked'])
+  body[data-preview='docked'][data-preview]
     .app-shell[data-page='chat']
     .message-row:not(.user)
     .bubble:not(.is-media) {
     background: var(--surface-float);
     box-shadow: var(--elev-1);
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .composer {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] .composer {
     min-width: 0;
     border-radius: var(--radius-lg);
     background: var(--surface-float);
     box-shadow: var(--elev-2);
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] :is(.permission-mode, .context-usage-slot) {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] :is(.permission-mode, .context-usage-slot) {
     display: none !important;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .composer-bottom {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] .composer-bottom {
     display: flex;
     align-items: center;
     gap: 6px;
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] .composer-tools {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] .composer-tools {
     flex: 1;
     min-width: 0;
   }

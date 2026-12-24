@@ -30,8 +30,10 @@ export function compactOnce(path: string) {
   if (!existsSync(path)) return Promise.resolve(undefined);
   return new Promise<{ before?: number; after?: number; skipped?: boolean; error?: string }>((resolve) => {
     const worker = new Worker(COMPACT, { eval: true, workerData: { path } });
-    worker.once('message', resolve);
-    worker.once('error', (error: Error) => resolve({ error: error.message }));
-    worker.once('exit', () => resolve({ skipped: true }));
+    let result: { before?: number; after?: number; skipped?: boolean; error?: string } = { skipped: true };
+    worker.once('message', (value) => (result = value));
+    worker.once('error', (error: Error) => (result = { error: error.message }));
+    // It reports before it closes the database; opening that in between fails with "database is locked".
+    worker.once('exit', () => resolve(result));
   });
 }

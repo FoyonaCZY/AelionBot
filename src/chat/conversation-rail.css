@@ -18,7 +18,7 @@
   pointer-events: none;
 }
 /* A preview, beside the chat or over it, has the reader's attention. */
-body:has(.fp-panel) .conversation-rail {
+body[data-preview] .conversation-rail {
   display: none;
 }
 .conversation-rail-ticks {

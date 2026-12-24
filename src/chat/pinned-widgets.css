@@ -173,7 +173,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-body:has(.fp-panel[data-layout='docked']) .pinned-widgets-toggle {
+body[data-preview='docked'][data-preview] .pinned-widgets-toggle {
   display: none;
 }
 

@@ -27,6 +27,12 @@ const WAVE = 10;
 /** The bands the ticks show, from the top tick to the bottom one: bass to the treble that music still has. */
 const LOW_HZ = 60,
   HIGH_HZ = 12000;
+/** At most about 60 paints a second, whatever the display does. */
+const FRAME_MS = 15;
+/** The quietest band (of 255) that still moves a tick; after QUIET_MS without one, look for a sound every LISTEN_MS. */
+const AUDIBLE = 28,
+  QUIET_MS = 1200,
+  LISTEN_MS = 150;
 
 const subscribe = (change: () => void) => {
   window.addEventListener('aelion-appearance-change', change);
@@ -166,8 +172,22 @@ export const ConversationRail = memo(function ConversationRail({
     const box = list.current;
     if (!shown || audio !== 'live' || !box || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const waving = new Map<HTMLElement, number>();
-    let frame = requestAnimationFrame(function paint() {
+    let frame = 0,
+      timer: ReturnType<typeof setTimeout> | undefined,
+      paintedAt = 0,
+      heardAt = performance.now();
+    // Nothing plays most of the time: then only look for a sound now and then instead of on every frame.
+    const listen = () => {
+      if (systemAudioSpectrum()?.bins.some((value) => value > AUDIBLE)) {
+        heardAt = performance.now();
+        frame = requestAnimationFrame(paint);
+      } else timer = setTimeout(listen, LISTEN_MS);
+    };
+    const paint = (now: number) => {
+      if (now - heardAt > QUIET_MS) return listen();
       frame = requestAnimationFrame(paint);
+      if (now - paintedAt < FRAME_MS) return;
+      paintedAt = now;
       const spectrum = systemAudioSpectrum();
       if (!spectrum) return;
       const { bins, sampleRate } = spectrum,
@@ -187,6 +207,7 @@ export const ConversationRail = memo(function ConversationRail({
           level = Math.min(1, (bins[bin] / 255) * (0.8 + position * 0.6)),
           wave = Math.round(level * level * WAVE * 2) / 2;
         seen.add(tick);
+        if (wave) heardAt = now;
         if (waving.get(tick) === wave) continue;
         waving.set(tick, wave);
         tick.style.setProperty('--wave', wave + 'px');
@@ -196,9 +217,11 @@ export const ConversationRail = memo(function ConversationRail({
           tick.style.removeProperty('--wave');
           waving.delete(tick);
         }
-    });
+    };
+    listen();
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(timer);
       for (const [tick] of waving) tick.style.removeProperty('--wave');
     };
   }, [audio, shown]);

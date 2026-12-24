@@ -286,7 +286,7 @@
   }
 }
 @media (max-height: 560px) {
-  .conversation:has(.with-request) .messages {
+  .conversation .messages:has(~ .with-request) {
     padding-top: 0;
     padding-bottom: 0;
   }

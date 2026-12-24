@@ -76,6 +76,7 @@ export const INVOKE_CHANNELS = {
   retractChat: 'chat:retract',
   regenerateChat: 'chat:regenerate',
   readToolResult: 'chat:tool-result',
+  readMessages: 'chat:messages',
   // Across conversations
   searchConversations: 'conversations:search',
   exportConversation: 'conversations:export',

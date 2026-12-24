@@ -59,6 +59,7 @@ export function pinChat(store: Store, botId: string, actor: PinActor, input: Pin
   return { pinned: !input.remove, messageId: target.id, eventId: event.id };
 }
 
+const RECENT_MESSAGES = 200;
 export class ChatPinQueue {
   private timer?: ReturnType<typeof setTimeout>;
   private closed = false;
@@ -80,6 +81,23 @@ export class ChatPinQueue {
     private attachments = new Attachments(store),
     private host?: HostComputer,
   ) {}
+  /** Every message before this one in `list` was seen handled; only a message this queue sets back is queued again. */
+  private settled = { list: [] as ChatMessage[], through: 0 };
+  /** The queued messages, without going through a long history each time the state is sent. */
+  private queuedMessages() {
+    const list = this.store.data.messages;
+    if (this.settled.list !== list || this.settled.through > list.length) this.settled = { list, through: 0 };
+    const found: ChatMessage[] = [];
+    let first = list.length;
+    // A message can be put in beside a recent one, so the end is always looked at.
+    for (let i = Math.min(this.settled.through, Math.max(0, list.length - RECENT_MESSAGES)); i < list.length; i++)
+      if (this.queued(list[i])) {
+        if (!found.length) first = i;
+        found.push(list[i]);
+      }
+    this.settled.through = first;
+    return found;
+  }
   private queued(message: ChatMessage) {
     return (
       message.role === 'user' &&
@@ -91,17 +109,14 @@ export class ChatPinQueue {
   anyPending(botIds: string[]) {
     const ids = new Set(botIds);
     for (const id of ids) if (this.hasWorker(id)) return true;
-    return this.store.data.messages.some((message) => ids.has(message.botId) && this.queued(message));
+    return this.queuedMessages().some((message) => ids.has(message.botId));
   }
   /** Whether the Bot has input waiting or starting: anywhere, in its main chat (`sessionId` null) or one session. */
   hasPending(id: string, sessionId?: string | null) {
     return (
       this.hasWorker(id, sessionId) ||
-      this.store.data.messages.some(
-        (message) =>
-          message.botId === id &&
-          this.queued(message) &&
-          (sessionId === undefined || (message.sessionId ?? null) === sessionId),
+      this.queuedMessages().some(
+        (message) => message.botId === id && (sessionId === undefined || (message.sessionId ?? null) === sessionId),
       )
     );
   }
@@ -208,21 +223,16 @@ export class ChatPinQueue {
     } else this.changed();
   }
   wake() {
-    if (
-      this.closed ||
-      this.timer ||
-      !this.store.data.messages.some((message) => this.queued(message) && this.store.modelFor(message.botId).model)
-    )
+    if (this.closed || this.timer || !this.queuedMessages().some((message) => this.store.modelFor(message.botId).model))
       return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       // Each of a Bot's chats is its own lane: its main chat and every work session start as soon as they are free.
       const lanes = new Map<string, ChatMessage[]>();
-      for (const message of this.store.data.messages)
-        if (this.queued(message)) {
-          const lane = runLane(message.botId, message.sessionId);
-          lanes.set(lane, [...(lanes.get(lane) || []), message]);
-        }
+      for (const message of this.queuedMessages()) {
+        const lane = runLane(message.botId, message.sessionId);
+        lanes.set(lane, [...(lanes.get(lane) || []), message]);
+      }
       for (const [lane, queued] of lanes) {
         const botId = queued[0].botId,
           sessionId = queued[0].sessionId;

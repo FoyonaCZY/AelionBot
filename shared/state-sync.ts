@@ -5,6 +5,7 @@
 // Applying a delta keeps every object that did not change, so the renderer can compare by reference: an IPC message
 // is a fresh structured clone, and without this every memoized component would have to compare by value.
 import type { ChatMessage, RunRecord, Snapshot, StreamingReply } from './types/core';
+import { QUESTION_TOOLS } from './chat/question-answers';
 
 /** Changes to an id-keyed collection. Without `order`, kept entries stay in place and new ones are appended. */
 export interface EntityDelta<T extends { id: string }> {
@@ -53,14 +54,54 @@ export function isLiveEntry(entry: unknown) {
   );
 }
 
+/** Above this many characters a finished step's result or reasoning is not part of the interface's state. */
+const LISTED_CHARS = 400;
+/**
+ * A message as the interface keeps it. Every message goes through here before the window can show anything, whatever
+ * version wrote it, so nothing it may lack is taken for granted. The results of finished steps are most of what a long history holds, and they
+ * show only when someone opens the step, so those are read then (`readMessages`). What the closed step shows stays:
+ * its label and detail, how many lines it changed, and the start of its reasoning.
+ */
+export function listedMessage(message: ChatMessage): ChatMessage {
+  if (isLiveEntry(message)) return message;
+  // An answer finds its place in the chat by the result of the question it answers.
+  const result =
+      message.role === 'tool' &&
+      message.activity &&
+      (message.content?.length || 0) > LISTED_CHARS &&
+      !QUESTION_TOOLS.includes(message.tool || ''),
+    lines = message.diff?.files?.some((file) => file.lines?.length),
+    reasoning = (message.reasoning?.text?.length || 0) > LISTED_CHARS;
+  if (!result && !lines && !reasoning) return message;
+  return {
+    ...message,
+    ...(result ? { content: '' } : {}),
+    ...(lines
+      ? { diff: { ...message.diff!, files: message.diff!.files.map((file) => ({ ...file, lines: [] })) } }
+      : {}),
+    ...(reasoning
+      ? { reasoning: { ...message.reasoning!, text: message.reasoning!.text.trimStart().slice(0, LISTED_CHARS) } }
+      : {}),
+    heldBack: true,
+  };
+}
+/** A run as the interface keeps it: what each tool call of a finished run did is only used by the main process. */
+export function listedRun(run: RunRecord): RunRecord {
+  if (isLiveEntry(run) || !run.executions?.length) return run;
+  const { executions: _, ...listed } = run;
+  return listed;
+}
+
 /** What was last sent for one collection. */
 export interface EntityBaseline {
+  /** The entries themselves, by position. */
+  list: object[];
   ids: string[];
   refs: Map<string, object>;
   live: Set<string>;
 }
 
-export const emptyBaseline = (): EntityBaseline => ({ ids: [], refs: new Map(), live: new Set() });
+export const emptyBaseline = (): EntityBaseline => ({ list: [], ids: [], refs: new Map(), live: new Set() });
 
 /**
  * Compares a collection with what was last sent, by reference: entries are replaced when they change, so an entry
@@ -69,8 +110,10 @@ export const emptyBaseline = (): EntityBaseline => ({ ids: [], refs: new Map(), 
 export function diffEntities<T extends { id: string }>(
   baseline: EntityBaseline,
   list: readonly T[],
-  edited?: { has(entry: object): boolean },
+  edited?: ReadonlySet<object>,
 ): { delta?: EntityDelta<T>; baseline: EntityBaseline } {
+  const appended = diffAppended(baseline, list, edited);
+  if (appended) return appended;
   const ids: string[] = [],
     refs = new Map<string, object>(),
     live = new Set<string>(),
@@ -78,7 +121,7 @@ export function diffEntities<T extends { id: string }>(
   for (const entry of list) {
     if (refs.has(entry.id)) {
       // Ids are not unique: positions cannot be described by ids, so send the collection as it is.
-      const next = { ids: [], refs: new Map(), live: new Set<string>() };
+      const next = emptyBaseline();
       return { delta: { upsert: [], remove: [], replace: [...list] }, baseline: next };
     }
     ids.push(entry.id);
@@ -101,9 +144,53 @@ export function diffEntities<T extends { id: string }>(
       break;
     }
   }
-  const next = { ids, refs, live };
+  const next = { list: list.slice(), ids, refs, live };
   if (!upsert.length && !remove.length && ordered) return { baseline: next };
   return { delta: { upsert, remove, ...(ordered ? {} : { order: ids }) }, baseline: next };
+}
+
+/** How many of the newest known entries are looked at for one that started running again. */
+const RECENT_ENTRIES = 400;
+/**
+ * The usual change: the entries last sent are still there, in place, with new ones after them. Only the new, recent,
+ * running and edited entries are looked at, and the baseline is brought up to date rather than built again.
+ */
+function diffAppended<T extends { id: string }>(
+  baseline: EntityBaseline,
+  list: readonly T[],
+  edited?: ReadonlySet<object>,
+): { delta?: EntityDelta<T>; baseline: EntityBaseline } | undefined {
+  const known = baseline.list.length;
+  if (!known || list.length < known) return;
+  for (let i = 0; i < known; i++) if (list[i] !== baseline.list[i]) return;
+  const added = new Set<string>();
+  for (let i = known; i < list.length; i++) {
+    if (baseline.refs.has(list[i].id) || added.has(list[i].id)) return;
+    added.add(list[i].id);
+  }
+  const look = new Set<T>();
+  for (const id of baseline.live) look.add(baseline.refs.get(id) as T);
+  for (const entry of edited || []) {
+    const id = (entry as { id?: unknown }).id;
+    if (typeof id === 'string' && baseline.refs.get(id) === entry) look.add(entry as T);
+  }
+  for (let i = Math.max(0, known - RECENT_ENTRIES); i < known; i++)
+    if (isLiveEntry(list[i]) !== baseline.live.has(list[i].id)) look.add(list[i]);
+  const upsert: T[] = [];
+  for (const entry of look) {
+    if (isLiveEntry(entry)) baseline.live.add(entry.id);
+    else baseline.live.delete(entry.id);
+    upsert.push(entry);
+  }
+  for (let i = known; i < list.length; i++) {
+    const entry = list[i];
+    baseline.list.push(entry);
+    baseline.ids.push(entry.id);
+    baseline.refs.set(entry.id, entry);
+    if (isLiveEntry(entry)) baseline.live.add(entry.id);
+    upsert.push(entry);
+  }
+  return { ...(upsert.length ? { delta: { upsert, remove: [] } } : {}), baseline };
 }
 
 /**
@@ -145,6 +232,7 @@ const keyedById = (list: unknown[]): list is { id: string }[] =>
 /** Applies a collection delta, keeping every entry that did not change, and `list` itself when nothing did. */
 export function applyEntityDelta<T extends { id: string }>(list: T[], delta: EntityDelta<T>): T[] {
   if (delta.replace) return share(list, delta.replace);
+  if (!delta.order && !delta.remove.length) return upsertEntities(list, delta.upsert);
   const previous = new Map(list.map((entry) => [entry.id, entry])),
     upserts = new Map(delta.upsert.map((entry) => [entry.id, entry])),
     removed = new Set(delta.remove);
@@ -161,6 +249,19 @@ export function applyEntityDelta<T extends { id: string }>(list: T[], delta: Ent
     for (const entry of delta.upsert) if (!previous.has(entry.id)) result.push(entry);
   }
   return result.length === list.length && result.every((entry, index) => entry === list[index]) ? list : result;
+}
+/** Replaces the entries a delta updates and appends the new ones, from the end, where nearly all of them are. */
+function upsertEntities<T extends { id: string }>(list: T[], upsert: T[]): T[] {
+  const updates = new Map(upsert.map((entry) => [entry.id, entry]));
+  let result: T[] | undefined;
+  for (let i = list.length - 1; i >= 0 && updates.size; i--) {
+    const update = updates.get(list[i].id);
+    if (!update) continue;
+    updates.delete(update.id);
+    const entry = share(list[i], update);
+    if (entry !== list[i]) (result ||= list.slice())[i] = entry;
+  }
+  return updates.size ? [...(result || list), ...updates.values()] : result || list;
 }
 
 /** The renderer's state after a delta; fields that did not change keep their identity. */

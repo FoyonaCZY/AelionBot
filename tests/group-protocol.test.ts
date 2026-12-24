@@ -520,7 +520,7 @@ for (const storage of ['json', 'sqlite', 'desktop'] as const) {
       const before = {
         messages: f.room.messages.length,
         deliveries: f.store.data.groupDeliveries.length,
-        history: structuredClone(f.store.data.groupContexts),
+        history: structuredClone({ ...f.store.data.groupContexts }),
       };
       const flush = f.store.flush.bind(f.store);
       let writes = 0;
@@ -538,7 +538,7 @@ for (const storage of ['json', 'sqlite', 'desktop'] as const) {
       }
       assert.equal(f.room.messages.length, before.messages);
       assert.equal(f.store.data.groupDeliveries.length, before.deliveries);
-      assert.deepEqual(f.store.data.groupContexts, before.history);
+      assert.deepEqual({ ...f.store.data.groupContexts }, before.history);
       const restored = new Store(f.dir, { incremental: storage !== 'json' });
       try {
         assert.equal(restored.data.groups[0].messages.length, before.messages);

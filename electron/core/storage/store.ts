@@ -9,6 +9,8 @@ import type { PythonSession } from '../tools/python-sessions';
 import type { FileCheckpoint } from '../tools/file-checkpoints';
 import type { BackgroundProcess } from '../../../shared/types/process-types';
 import { StateDatabase, type WriteMode } from './state-database';
+import { copyHistories, lazyHistories } from './lazy-histories';
+import { rotateLog } from './rotate-log';
 import { isLiveEntry } from '../../../shared/state-sync';
 import type { RuntimeSettings, UsageRecord } from '../../../shared/types/runtime-types';
 import {
@@ -117,9 +119,14 @@ export function atomicJson(path: string, value: unknown) {
   }
   renameSync(temp, path);
 }
+/** The event log keeps its last quarter of this once it grows past it. */
+const EVENT_LOG_BYTES = 8 * 1024 * 1024;
 /** Quiet time after the last change before a coalesced write, and the longest a burst may stay unwritten. */
 const WRITE_DEBOUNCE_MS = 250;
 const WRITE_MAX_WAIT_MS = 1500;
+/** How many of the latest usage records keep the details diagnostics export (Diagnostics reads the last 100). */
+const USAGE_DIAGNOSTICS = 200;
+const withoutDiagnostics = ({ requestCache: _, ...record }: UsageRecord): UsageRecord => record;
 export class Store {
   private database?: StateDatabase;
   private readonly deferWrites: boolean;
@@ -138,6 +145,7 @@ export class Store {
    */
   private settled?: WeakMap<object, string>;
   private touchedSinceSave = new WeakSet<object>();
+  private journalBytes?: number;
   readonly file: string;
   data: Persisted;
   constructor(
@@ -245,6 +253,11 @@ export class Store {
     this.data.groupRunMessages ||= [];
     this.data.groupOutbox ||= [];
     this.data.groupContextVersions ||= {};
+    // Older records kept the details of their request's prompt cache for good; diagnostics only read the latest.
+    const usage = this.data.modelUsage;
+    if (usage?.length)
+      for (let i = usage.length - 1 - USAGE_DIAGNOSTICS; i >= 0; i--)
+        if (usage[i].requestCache) usage[i] = withoutDiagnostics(usage[i]);
     for (const message of this.data.messages) if (message.inputState === 'queued') message.inputState = 'interrupted';
     this.separatePrivateMessages();
     for (const run of this.data.runs)
@@ -254,6 +267,7 @@ export class Store {
           execution.endedAt = new Date().toISOString();
           execution.error = '应用中断，操作结果未知。继续前先核对实际状态。';
         }
+    const interrupted = this.data.runs.some((run) => run.status === 'running');
     for (const run of this.data.runs)
       if (run.status === 'running') {
         run.status = 'interrupted';
@@ -264,12 +278,21 @@ export class Store {
     for (const bot of this.data.bots) delete (bot as any).pendingType;
     for (const message of [...this.data.messages, ...this.data.peerMessages, ...this.data.groupRunMessages])
       if (message.status === 'running') message.status = 'failed';
-    for (const [key, history] of [
-      ...Object.entries(this.data.conversations),
-      ...Object.entries(this.data.peerContexts).map(([id, history]) => ['peer:' + id, history] as const),
-      ...Object.entries(this.data.groupContexts),
-    ])
-      this.repairHistory(history, key);
+    // A tool call left without its result breaks the next request. Runs cut off by the last exit leave them, so then
+    // every history is checked now; otherwise each is checked when it is first read, and most are not read at all.
+    const historyKey = (field: string, scope: string) => (field === 'peerContexts' ? 'peer:' + scope : scope);
+    if (this.database)
+      this.database.onHistoryRead = (field, scope, history) => {
+        if (this.repairHistory(history, historyKey(field, scope))) this.save();
+      };
+    for (const field of ['conversations', 'peerContexts', 'groupContexts'] as const) {
+      const stored = this.data[field];
+      if (this.database) this.data[field] = lazyHistories(stored);
+      // The database hands out histories to read later; anything else came from a file and is in memory already.
+      if (interrupted || stored !== this.data[field] || !this.database)
+        for (const [scope, history] of Object.entries(this.data[field]))
+          this.repairHistory(history, historyKey(field, scope));
+    }
     this.isolateGroupRuns();
     if (isNew) this.createBot(defaultBotName(this.data.language), defaultSoul('general', this.data.language));
     this.save();
@@ -369,7 +392,7 @@ export class Store {
   close() {
     if (this.database) {
       this.flush();
-      atomicJson(this.file, this.data);
+      this.database.exportJson(this.file);
       this.database.close();
       this.database = undefined;
     }
@@ -590,10 +613,31 @@ export class Store {
     return message;
   }
   journal(type: string, payload: unknown) {
-    appendFileSync(
-      join(this.dir, 'events.jsonl'),
-      `${JSON.stringify({ id: randomUUID(), time: new Date().toISOString(), type, payload })}\n`,
+    const file = join(this.dir, 'events.jsonl'),
+      line = `${JSON.stringify({ id: randomUUID(), time: new Date().toISOString(), type, payload })}\n`;
+    // Only the end of this log is ever read (diagnostic exports), and it used to grow without limit.
+    this.journalBytes ??= existsSync(file) ? statSync(file).size : 0;
+    if (this.journalBytes > EVENT_LOG_BYTES) this.journalBytes = rotateLog(file, EVENT_LOG_BYTES / 4);
+    appendFileSync(file, line);
+    this.journalBytes += Buffer.byteLength(line);
+  }
+  /** The ids of every image in a model history. */
+  historyImageIds() {
+    if (this.database) return this.database.historyImageIds(this.data);
+    return new Set(
+      [this.data.conversations, this.data.peerContexts, this.data.groupContexts].flatMap((histories) =>
+        Object.values(histories).flatMap((history) =>
+          history.flatMap((message) => (message.images || []).map((image) => image.id)),
+        ),
+      ),
     );
+  }
+  /** Adds a model request to the usage records. */
+  recordUsage(record: UsageRecord) {
+    const records = (this.data.modelUsage ||= []);
+    records.push(record);
+    const older = records[records.length - 1 - USAGE_DIAGNOSTICS];
+    if (older?.requestCache) records[records.length - 1 - USAGE_DIAGNOSTICS] = withoutDiagnostics(older);
   }
   bot(id: string) {
     const bot = this.data.bots.find((b) => b.id === id);
@@ -645,7 +689,7 @@ export class Store {
       pinnedWidgets: this.data.pinnedWidgets?.filter(
         (widget) => widget.scope.kind !== 'bot' || widget.scope.sessionId !== id,
       ),
-      conversations: { ...this.data.conversations },
+      conversations: copyHistories(this.data.conversations),
       summaries: { ...this.data.summaries },
       contextOffsets: { ...this.data.contextOffsets },
       conversationWorkspaces: { ...this.data.conversationWorkspaces },
@@ -672,7 +716,7 @@ export class Store {
       messages: this.data.messages.filter((message) => message.botId !== id),
       peerMessages: this.data.peerMessages.filter((message) => message.botId !== id),
       groupRunMessages: this.data.groupRunMessages.filter((message) => message.botId !== id),
-      groupContexts: { ...this.data.groupContexts },
+      groupContexts: copyHistories(this.data.groupContexts),
       groupOutbox: this.data.groupOutbox?.filter((item) => item.botId !== id),
       groupContextVersions: { ...this.data.groupContextVersions },
       runs: this.data.runs.filter((run) => run.botId !== id),
@@ -682,10 +726,10 @@ export class Store {
         (widget) => widget.scope.kind !== 'bot' || widget.scope.id !== id,
       ),
       skills: this.data.skills.filter((skill) => skill.botId !== id),
-      conversations: { ...this.data.conversations },
+      conversations: copyHistories(this.data.conversations),
       summaries: { ...this.data.summaries },
       contextOffsets: { ...this.data.contextOffsets },
-      peerContexts: { ...this.data.peerContexts },
+      peerContexts: copyHistories(this.data.peerContexts),
       peerExchanges: this.data.peerExchanges.map((exchange) =>
         exchange.rootBotId === id ? { ...exchange, rootRequest: '' } : exchange,
       ),

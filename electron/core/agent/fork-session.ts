@@ -11,6 +11,7 @@ import type { HostPermissionMode } from '../../../shared/types/permission-types'
 import { workspaceKey } from '../../../shared/types/work-types';
 import { AppError } from '../../../shared/errors';
 import { Store } from '../storage/store';
+import { copyHistories } from '../storage/lazy-histories';
 import { chatInputText } from './chat-input';
 
 export function forkConversation(
@@ -116,10 +117,9 @@ export function forkConversation(
     workSessions: [...(store.data.workSessions || []), session],
     messages: [...store.data.messages, ...copiedMessages],
     runs: [...store.data.runs, ...copiedRuns],
-    conversations: {
-      ...store.data.conversations,
+    conversations: Object.assign(copyHistories(store.data.conversations), {
       [Store.sessionHistoryKey(session.id)]: structuredClone(history.slice(0, cut)),
-    },
+    }),
     conversationWorkspaces: {
       ...store.data.conversationWorkspaces,
       ...(folder ? { [workspaceKey(to)]: folder } : {}),

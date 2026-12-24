@@ -36,9 +36,8 @@ export function ScheduledTriggerCard({
   useLayoutEffect(() => {
     const element = prompt.current;
     if (!element || open) return;
-    const measure = () => setLong(element.scrollHeight > element.clientHeight + 1);
-    measure();
-    const observer = new ResizeObserver(measure);
+    // The observer reports once when it starts, after the page is laid out; measuring here would lay it out twice.
+    const observer = new ResizeObserver(() => setLong(element.scrollHeight > element.clientHeight + 1));
     observer.observe(element);
     return () => observer.disconnect();
   }, [content, signal?.detail, open]);

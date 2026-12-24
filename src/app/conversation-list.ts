@@ -1,12 +1,41 @@
 import type { Bot, ChatMessage, RunRecord, WorkSession } from '../../shared/types/core';
 import type { GroupSummary } from '../../shared/types/group-types';
 import { isPrivatePeerOrigin } from '../../shared/types/peer-types';
+import { messagesByConversation } from './conversation-index';
 
 const timestamp = (value: string) => {
   const time = Date.parse(value);
   return Number.isFinite(time) ? time : 0;
 };
 const later = (a: string, b?: string) => (b && timestamp(b) > timestamp(a) ? b : a);
+
+/** The message a chat's row shows, kept while the chat's messages stay the same. */
+const latest = new WeakMap<ChatMessage[], { message?: ChatMessage }>();
+function latestShown(list: ChatMessage[] | undefined, privateRuns: Set<string>) {
+  if (!list) return;
+  const known = latest.get(list);
+  if (known) return known.message;
+  let message: ChatMessage | undefined,
+    at = 0;
+  // From the end, where it nearly always is: an earlier message only counts when it is strictly newer.
+  for (let i = list.length - 1; i >= 0; i--) {
+    const item = list[i];
+    if (
+      item.role === 'tool' ||
+      item.reaction ||
+      (!item.content.trim() && !item.attachments?.length) ||
+      (privateRuns.has(item.runId || '') && item.audience !== 'user')
+    )
+      continue;
+    const time = timestamp(item.time);
+    if (!message || time > at) {
+      message = item;
+      at = time;
+    }
+  }
+  latest.set(list, { message });
+  return message;
+}
 
 /** A work session in the list, under its Bot: the last message shown for it and when it was last active. */
 export type SessionRow = { session: WorkSession; last?: ChatMessage; time: string };
@@ -22,26 +51,14 @@ export function botConversationRows(
   sessions: WorkSession[] = [],
 ) {
   const privateRuns = new Set(runs.filter((run) => isPrivatePeerOrigin(run.peerOrigin)).map((run) => run.id));
-  const latest = new Map<string, ChatMessage>();
-  for (const message of messages) {
-    if (
-      message.role === 'tool' ||
-      message.reaction ||
-      (!message.content.trim() && !message.attachments?.length) ||
-      (privateRuns.has(message.runId || '') && message.audience !== 'user')
-    )
-      continue;
-    const key = message.sessionId ? 'session:' + message.sessionId : message.botId;
-    const previous = latest.get(key);
-    if (!previous || timestamp(message.time) >= timestamp(previous.time)) latest.set(key, message);
-  }
+  const chats = messagesByConversation(messages);
   return bots
     .map((bot, index) => {
-      const last = latest.get(bot.id);
+      const last = latestShown(chats.get(bot.id), privateRuns);
       const own: SessionRow[] = sessions
         .filter((session) => session.botId === bot.id)
         .map((session) => {
-          const sessionLast = latest.get('session:' + session.id);
+          const sessionLast = latestShown(chats.get(session.id), privateRuns);
           return { session, last: sessionLast, time: later(session.updatedAt, sessionLast?.time) };
         })
         .sort((a, b) => timestamp(b.time) - timestamp(a.time));

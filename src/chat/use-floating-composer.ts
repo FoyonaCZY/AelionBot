@@ -15,9 +15,11 @@ export function useFloatingComposer() {
     const measure = () => conversation.style.setProperty('--composer-inset', `${Math.ceil(node.offsetHeight)}px`);
     const observer = new ResizeObserver(measure);
     observer.observe(node);
+    conversation.dataset.floatingComposer = '';
     measure();
     return () => {
       observer.disconnect();
+      delete conversation.dataset.floatingComposer;
       conversation.style.removeProperty('--composer-inset');
     };
   }, []);

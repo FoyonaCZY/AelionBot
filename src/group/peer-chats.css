@@ -327,7 +327,7 @@
 .interaction-notification.peer-notification {
   top: 60px;
 }
-.app-shell:has(.interaction-notification:not(.peer-notification):not(.group-notification)) .peer-notification {
+body[data-request-notice] .app-shell .peer-notification {
   top: 132px;
 }
 .peer-chat-notice-error {

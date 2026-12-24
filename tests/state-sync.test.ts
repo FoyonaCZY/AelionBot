@@ -6,6 +6,8 @@ import {
   applyStateDelta,
   diffEntities,
   emptyBaseline,
+  listedMessage,
+  listedRun,
   share,
   type StateDelta,
 } from '../shared/state-sync';
@@ -67,7 +69,7 @@ test('live entries are sent while they run and once after; edited ones when repo
   );
   assert.equal(diffEntities(state.baseline, [running, settled]).delta, undefined);
   settled.content = 'edited in place';
-  const edited = diffEntities(state.baseline, [running, settled], new WeakSet([settled]));
+  const edited = diffEntities(state.baseline, [running, settled], new Set([settled]));
   assert.deepEqual(
     edited.delta?.upsert.map((entry) => entry.id),
     ['b'],
@@ -188,4 +190,112 @@ test('shallow equality accepts display copies and notices any changed part', () 
   assert.equal(shallowEqual(base, { ...base, content: '{"x":1}' }), false);
   assert.equal(sameItems([base], [base]), true);
   assert.equal(sameItems([base], [{ ...base }]), false);
+});
+
+test('finished steps reach the renderer without their results, running ones with them', () => {
+  const long = JSON.stringify({ result: 'x'.repeat(5000) }),
+    diff = {
+      files: [
+        { path: 'a.ts', kind: 'update' as const, added: 3, removed: 1, lines: [{ op: '+' as const, text: 'a' }] },
+      ],
+    },
+    step = (id: string, extra: object) =>
+      ({ id, botId: 'b', role: 'tool', tool: 'file_read', content: long, time: '', status: 'done', ...extra }) as any;
+  const messages = [
+      step('done', { activity: { label: '读取文件' }, diff }),
+      step('unlabelled', {}),
+      step('running', { activity: { label: '读取文件' }, status: 'running' }),
+      step('question', { activity: { label: '向你提问' }, tool: 'request_user_input' }),
+      {
+        id: 'said',
+        botId: 'b',
+        role: 'assistant',
+        content: long,
+        time: '',
+        reasoning: { text: '想'.repeat(900) },
+      } as any,
+      { id: 'asked', botId: 'b', role: 'user', content: 'hi', time: '' } as any,
+    ],
+    runs = [
+      { id: 'r1', status: 'completed', executions: [{ id: 'e' }] },
+      { id: 'r2', status: 'running', executions: [{ id: 'e' }] },
+    ] as any[];
+  const sync = new StateSync(
+      () => ({ messages: [...messages], runs: [...runs] }) as any,
+      () => [],
+    ),
+    { snapshot } = sync.base(),
+    [done, unlabelled, running, question, said, asked] = snapshot.messages;
+  assert.equal(done.content, '');
+  assert.equal(done.heldBack, true);
+  assert.deepEqual(done.diff!.files, [{ ...diff.files[0], lines: [] }]);
+  assert.equal(unlabelled.content, long, 'its label is made from the result');
+  assert.equal(running.content, long);
+  assert.equal(question.content, long, 'an answer finds its place by it');
+  assert.equal(said.content, long, 'what was said is always there');
+  assert.equal(said.reasoning!.text.length, 400);
+  assert.equal(asked, messages[5]);
+  assert.equal(snapshot.runs[0].executions, undefined);
+  assert.equal(snapshot.runs[1].executions!.length, 1);
+  assert.equal(sync.delta()?.messages?.upsert.length, 1, 'only the running step is sent again');
+  messages[2].status = 'done';
+  const finished = sync.delta()!.messages!.upsert;
+  assert.deepEqual([finished.length, finished[0].id, finished[0].content], [1, 'running', '']);
+  assert.equal(messages[0].content, long, 'the stored message is not touched');
+});
+
+test('a message from another version, with parts missing, is listed as it is', () => {
+  const odd = [
+    { id: '1', role: 'tool', activity: { label: 'x' } },
+    {
+      id: '2',
+      role: 'tool',
+      activity: { label: 'x' },
+      content: 'short',
+      diff: { files: [{ path: 'a', added: 1, removed: 0 }] },
+    },
+    { id: '3', role: 'tool', activity: { label: 'x' }, content: null, diff: {} },
+    { id: '4', role: 'assistant', content: 'hi', reasoning: {} },
+  ] as any[];
+  assert.deepEqual(odd.map(listedMessage), odd);
+  assert.deepEqual(listedRun({ id: 'r', status: 'completed' } as any), { id: 'r', status: 'completed' });
+});
+
+test('the short way through a delta gives the same result as comparing everything', () => {
+  let seed = 11;
+  const random = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const list: any[] = Array.from({ length: 30 }, (_, i) => ({ id: 'e' + i, n: 0, status: 'done' }));
+  let next = 30,
+    baseline = emptyBaseline(),
+    mirror: any[] = [];
+  for (let round = 0; round < 400; round++) {
+    const edited = new Set<object>();
+    for (let change = random(3); change >= 0; change--) {
+      const kind = random(7),
+        at = random(list.length);
+      if (kind < 3) list.push({ id: 'e' + next++, n: 0, status: random(3) ? 'done' : 'running' });
+      else if (kind === 3) list[at] = { ...list[at], n: list[at].n + 1 };
+      else if (kind === 4) list[at].status = list[at].status === 'running' ? 'done' : list[at].status;
+      else if (kind === 5) {
+        list[at].n++;
+        edited.add(list[at]);
+      } else if (random(2)) list.splice(at, 1);
+      else list.splice(at, 0, { id: 'e' + next++, n: 0, status: 'done' });
+    }
+    const result = diffEntities<any>(baseline, list, edited);
+    baseline = result.baseline;
+    if (result.delta) mirror = applyEntityDelta(mirror, structuredClone(result.delta));
+    assert.deepEqual(mirror, list, 'round ' + round);
+    assert.deepEqual(
+      [baseline.ids, [...baseline.refs.keys()], [...baseline.live].sort()],
+      [
+        list.map((e) => e.id),
+        list.map((e) => e.id),
+        list
+          .filter((e) => e.status === 'running')
+          .map((e) => e.id)
+          .sort(),
+      ],
+    );
+  }
 });

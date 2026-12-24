@@ -282,7 +282,7 @@ export async function runHeadless(options: HeadlessOptions): Promise<HeadlessRes
     cleanup.push(() => host.dispose());
     const usage = (record: import('../../../shared/types/runtime-types').UsageRecord) => {
       record.runId ||= runId;
-      (store.data.modelUsage ||= []).push(record);
+      store.recordUsage(record);
       try {
         store.journal('model.usage', record);
       } catch {}

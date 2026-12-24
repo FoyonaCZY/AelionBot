@@ -2,12 +2,25 @@ import type { Snapshot, StreamingReply } from '../../../shared/types/core';
 import {
   diffEntities,
   emptyBaseline,
+  listedMessage,
+  listedRun,
+  type EntityDelta,
   type EntityBaseline,
   type StateBase,
   type StateDelta,
 } from '../../../shared/state-sync';
 
 const ENTITY_FIELDS = ['messages', 'runs'] as const;
+/** What the renderer gets of an entry; changes are still told by the entry itself. */
+const LISTED = { messages: listedMessage, runs: listedRun } as const;
+function listed(field: (typeof ENTITY_FIELDS)[number], delta: EntityDelta<{ id: string }>) {
+  const view = LISTED[field] as unknown as (entry: { id: string }) => { id: string };
+  return {
+    ...delta,
+    upsert: delta.upsert.map(view),
+    ...(delta.replace ? { replace: delta.replace.map(view) } : {}),
+  };
+}
 
 /**
  * Tracks what the renderer holds, so each push carries only what changed since the previous one. Messages and runs
@@ -20,7 +33,7 @@ export class StateSync {
   private entities = new Map<string, EntityBaseline>();
   private streams = '[]';
   /** Entries found edited in place since the last push; they are sent again even though their reference is the same. */
-  private edited = new WeakSet<object>();
+  private edited = new Set<object>();
 
   constructor(
     private readonly build: () => Snapshot,
@@ -39,8 +52,12 @@ export class StateSync {
     for (const field of ENTITY_FIELDS)
       this.entities.set(field, diffEntities<{ id: string }>(emptyBaseline(), snapshot[field]).baseline);
     this.streams = JSON.stringify(streams);
-    this.edited = new WeakSet();
-    return { seq: this.seq, snapshot, streams };
+    this.edited = new Set();
+    return {
+      seq: this.seq,
+      snapshot: { ...snapshot, messages: snapshot.messages.map(listedMessage), runs: snapshot.runs.map(listedRun) },
+      streams,
+    };
   }
 
   /** What changed since the last base or delta, or undefined when nothing did. */
@@ -69,11 +86,11 @@ export class StateSync {
       const result = diffEntities<{ id: string }>(this.entities.get(field)!, snapshot[field], this.edited);
       this.entities.set(field, result.baseline);
       if (result.delta) {
-        (delta as unknown as Record<string, unknown>)[field] = result.delta;
+        (delta as unknown as Record<string, unknown>)[field] = listed(field, result.delta);
         changed = true;
       }
     }
-    this.edited = new WeakSet();
+    this.edited = new Set();
     const streams = this.liveStreams(),
       text = JSON.stringify(streams);
     if (text !== this.streams) {

@@ -66,8 +66,8 @@
 
 /* While the card is shown, replies never run underneath it. The header and the composer keep the full width. */
 @media (min-width: 901px) {
-  body:not(:has(.fp-panel[data-layout='docked']))
-    .app-shell:has(> .computer-details:not(.is-closed))
+  body:not([data-preview='docked'][data-preview])[data-computer-card='open'][data-computer-card]
+    .app-shell
     > .conversation
     .messages {
     padding-right: calc(var(--computer-card-width) + var(--computer-card-gap) * 2);
@@ -314,7 +314,7 @@
   background: #3a9a68;
   box-shadow: 0 0 0 2px light-dark(#fff, #222222);
 }
-body:has(.fp-panel[data-layout='docked']) .computer-card-toggle {
+body[data-preview='docked'][data-preview] .computer-card-toggle {
   display: none;
 }
 @media (max-width: 900px) {

@@ -42,6 +42,7 @@ import { PinBubble, useWebPinBubble, type PinBubbleActions } from './PinBubble';
 import { useSwitchMotion } from '../ui/motion';
 import { Presence } from '../ui/Presence';
 import { nextPinNumber, PIN, pinNumber } from '../../shared/preview/preview-annotations';
+import { usePageState } from '../ui/page-state';
 import './preview-shell.css';
 import './file-preview.css';
 import './preview-workbench.css';
@@ -353,8 +354,13 @@ export function FilePreview({
     previous = useRef<HTMLElement | null>(null),
     // A design canvas is an ordinary docked preview: half the window beside the chat, or expanded over it.
     modal = expanded || !wide;
-  useEffect(() => {
-    document.body.style.setProperty('--preview-chat-width', chatWidth + 'px');
+  usePageState('preview', modal ? 'expanded' : 'docked');
+  useLayoutEffect(() => {
+    for (const element of [
+      panel.current?.closest<HTMLElement>('.fp-layer'),
+      document.querySelector<HTMLElement>('.app-shell'),
+    ])
+      element?.style.setProperty('--preview-chat-width', chatWidth + 'px');
     try {
       localStorage.setItem('aelion-preview-chat-width', String(chatWidth));
     } catch {}

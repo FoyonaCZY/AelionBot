@@ -1,9 +1,10 @@
 import { useEffect, useId, useState, useSyncExternalStore } from 'react';
-import type { MessageReasoning as Reasoning } from '../../shared/types/core';
+import type { ChatMessage, MessageReasoning as Reasoning } from '../../shared/types/core';
 import type { ReasoningDisplay } from '../../shared/preview/appearance';
 import { Icon } from '../ui/Icon';
 import { useCollapse } from '../ui/use-collapse';
 import { useI18n } from '../i18n';
+import { useFullMessages } from './use-full-messages';
 import './message-reasoning.css';
 
 const subscribe = (change: () => void) => {
@@ -26,14 +27,25 @@ function useElapsed(startedAt: string | undefined, running: boolean) {
 }
 
 /** Model reasoning above a reply: live while the model thinks, then a one-line disclosure. */
-export function MessageReasoning({ reasoning, streaming = false }: { reasoning?: Reasoning; streaming?: boolean }) {
+export function MessageReasoning({
+  reasoning,
+  message,
+  streaming = false,
+}: {
+  reasoning?: Reasoning;
+  /** The message it belongs to, once that is finished. */
+  message?: ChatMessage;
+  streaming?: boolean;
+}) {
   const { t } = useI18n();
   const mode = useSyncExternalStore(subscribe, display);
   const bodyId = useId();
   const live = streaming && reasoning?.durationMs === undefined;
   const elapsed = useElapsed(reasoning?.startedAt, live);
   const [open, setOpen] = useState(mode === 'expanded');
-  const body = useCollapse(live || open);
+  const body = useCollapse(live || open),
+    full = useFullMessages(message ? [message] : [], body.mounted && !live),
+    text = ((message && full(message).reasoning) || reasoning)?.text.trim();
   if (mode === 'hidden' || !reasoning?.text.trim()) return null;
   const seconds = Math.max(1, Math.round((live ? elapsed : reasoning.durationMs || 0) / 1000));
   const label = live
@@ -67,7 +79,7 @@ export function MessageReasoning({ reasoning, streaming = false }: { reasoning?:
         <div className="ui-collapse" data-closing={body.closing || undefined}>
           <div>
             <div className="reasoning-body" id={bodyId}>
-              {live ? <div className="reasoning-tail">{reasoning.text.trim()}</div> : reasoning.text.trim()}
+              {live ? <div className="reasoning-tail">{text}</div> : text}
             </div>
           </div>
         </div>

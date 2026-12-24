@@ -9,6 +9,7 @@ import { Icon } from '../ui/Icon';
 import { Presence } from '../ui/Presence';
 import { CompanionBadge } from '../bots/CompanionCard';
 import { useI18n } from '../i18n';
+import { usePageState } from '../ui/page-state';
 import './interactions.css';
 import '../settings/permission-modes.css';
 
@@ -836,6 +837,7 @@ export function InteractionNotifications({
       (request.kind === 'host_permission' ? request.approval?.phase !== 'reviewing' : request.phase === 'waiting'),
   );
   const bot = request && bots.find((bot) => bot.id === request.botId);
+  usePageState('requestNotice', Boolean(request) && 'open');
   return (
     <Presence>
       {request && (

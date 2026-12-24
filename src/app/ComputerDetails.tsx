@@ -21,6 +21,7 @@ import { Icon } from '../ui/Icon';
 import { Vnc } from '../ui/Vnc';
 import { useI18n } from '../i18n';
 import type { useComputerControl } from './use-computer-control';
+import { usePageState } from '../ui/page-state';
 import '../computer/computer-card.css';
 
 /**
@@ -125,6 +126,7 @@ export function ComputerDetails({
   // Each card stands on its own: closing one leaves the others visible.
   const shown = open || Boolean(design && scope) || Boolean(widgetsOpen && activeWidget && scope);
   useMessageBounds(card, shown);
+  usePageState('computerCard', shown && 'open');
   // A run that binds a design task brings its canvas card back.
   useFollowDesignRuns(scope, state.runs, state.designer?.sessions);
   // A task card in a message: a task of this conversation becomes the active one; any task opens on the canvas,

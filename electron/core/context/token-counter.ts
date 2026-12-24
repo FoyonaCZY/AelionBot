@@ -9,7 +9,11 @@ import { runTokenJob, type TokenJob } from './token-jobs';
 // megabytes of text: counted on the main process's thread, which also routes input to the window, it froze the app
 // for tens of seconds. In the app the counting runs on a worker thread; elsewhere (tests, the CLI), and if the worker
 // fails, it runs in place.
+/** The worker keeps the tokenizer and the counts it made; after this long without a job it stops. */
+const WORKER_REST_MS = 5 * 60_000;
+
 let file: string | undefined,
+  restTimer: ReturnType<typeof setTimeout> | undefined,
   worker: Worker | undefined,
   next = 0;
 const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -30,7 +34,9 @@ function start(path: string) {
     else job?.reject(new Error(error));
   });
   const fail = (error: Error) => {
-    if (worker === created) worker = undefined;
+    // Stopped for being idle: the jobs waiting now belong to the worker after it.
+    if (worker !== created) return;
+    worker = undefined;
     for (const job of pending.values()) job.reject(error);
     pending.clear();
   };
@@ -39,9 +45,17 @@ function start(path: string) {
   return created;
 }
 
+function stopIdleWorker() {
+  if (pending.size) return;
+  const idle = worker;
+  worker = undefined;
+  void idle?.terminate();
+}
+
 async function run<T>(job: TokenJob): Promise<T> {
   if (!file) return runTokenJob(job) as T;
   worker ??= start(file);
+  clearTimeout(restTimer);
   const id = next++,
     active = worker;
   try {
@@ -51,6 +65,12 @@ async function run<T>(job: TokenJob): Promise<T> {
     });
   } catch {
     return runTokenJob(job) as T;
+  } finally {
+    if (!pending.size) {
+      clearTimeout(restTimer);
+      restTimer = setTimeout(stopIdleWorker, WORKER_REST_MS);
+      restTimer.unref?.();
+    }
   }
 }
 

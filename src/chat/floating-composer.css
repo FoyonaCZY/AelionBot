@@ -1,17 +1,17 @@
 /* The composer floats over the end of the conversation: 860 px at most, centred, with the message column at the same
    width. Its wrapper is transparent, so replies scroll underneath beside it instead of being cut by a white block;
    each card inside (composer, prompts, work items) brings its own surface. */
-.conversation:has(> .floating-composer) {
+.conversation[data-floating-composer] {
   position: relative;
   --composer-column: 860px;
   --column-reserve: 0px;
 }
-:root .conversation:has(> .floating-composer) > .messages {
+:root .conversation[data-floating-composer] > .messages {
   /* Room for the composer plus a little air above it; the composer measures itself (use-floating-composer). */
   padding-bottom: calc(var(--composer-inset, 120px) + 16px);
   scroll-padding-bottom: calc(var(--composer-inset, 120px) + 16px);
 }
-.conversation:has(> .floating-composer) > .messages > * {
+.conversation[data-floating-composer] > .messages > * {
   max-width: var(--composer-column);
   margin-left: auto;
   margin-right: auto;
@@ -52,7 +52,9 @@
 
 /* The work computer card: the column and the composer centre in the space left of it. */
 @media (min-width: 901px) {
-  body:not(:has(.fp-panel[data-layout='docked'])) .app-shell:has(> .computer-details:not(.is-closed)) > .conversation {
+  body:not([data-preview='docked'][data-preview])[data-computer-card='open'][data-computer-card]
+    .app-shell
+    > .conversation {
     --column-reserve: calc(var(--computer-card-width) + var(--computer-card-gap) * 2);
   }
 }
@@ -63,7 +65,7 @@
 }
 /* Docked next to a preview (about 340 px): the full width, tighter edges. */
 @media (min-width: 1000px) {
-  :root body:has(.fp-panel[data-layout='docked']) .conversation > .composer-wrap.floating-composer {
+  :root body[data-preview='docked'][data-preview] .conversation > .composer-wrap.floating-composer {
     padding: 0 10px 10px;
   }
 }

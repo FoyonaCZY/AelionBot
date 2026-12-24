@@ -68,13 +68,13 @@
   box-shadow: 0 0 0 0.5px var(--hairline);
 }
 @media (min-width: 621px) {
-  body:not(:has(.fp-panel[data-layout='docked'])) .app-shell > .conversation {
+  body:not([data-preview='docked'][data-preview]) .app-shell > .conversation {
     border-radius: var(--radius-xl) 0 0 var(--radius-xl);
   }
-  body:not(:has(.fp-panel[data-layout='docked'])) .app-shell > .conversation > :is(.messages, .empty-workspace) {
+  body:not([data-preview='docked'][data-preview]) .app-shell > .conversation > :is(.messages, .empty-workspace) {
     border-radius: inherit;
   }
-  body:not(:has(.fp-panel[data-layout='docked'])) .app-shell > .conversation > .chat-header {
+  body:not([data-preview='docked'][data-preview]) .app-shell > .conversation > .chat-header {
     border-top-left-radius: inherit;
   }
 }
@@ -82,11 +82,11 @@
 /* Beside a docked preview the chat is a rail on the frame (preview-workbench.css). Its messages scroll over it, so the
    Bot's colour is one even tint here: a gradient would show where the list ends. */
 @media (min-width: 1000px) {
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat'] {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat'] {
     --rail: color-mix(in oklab, var(--frame-accent, transparent) 5%, var(--surface-frame));
     background: var(--rail);
   }
-  body:has(.fp-panel[data-layout='docked']) .app-shell[data-page='chat']::before {
+  body[data-preview='docked'][data-preview] .app-shell[data-page='chat']::before {
     display: none;
   }
 }
@@ -176,7 +176,7 @@
 :root .modal-backdrop.vault-modal-backdrop,
 :root .plugin-drawer-layer,
 :root :is(.plugins-layer, .modal-backdrop) :is(.modal-backdrop, .mcp-snippet-backdrop),
-body:has(.plugins-layer, .settings-backdrop) .mcp-snippet-backdrop {
+:root body .mcp-snippet-backdrop {
   background-color: light-dark(rgba(26, 28, 44, 0.16), rgba(0, 0, 0, 0.34));
   backdrop-filter: blur(4px);
 }
@@ -184,10 +184,11 @@ body:has(.plugins-layer, .settings-backdrop) .mcp-snippet-backdrop {
   backdrop-filter: var(--dim-blur);
 }
 /* The Bots hold still while a dialog is over them, so the blur behind it is drawn once and kept. */
-.app-shell:has(> .motion-presence:not([data-leaving]) > :is(.modal-backdrop, .plugins-layer))
+body[data-dialog]
+  .app-shell
   > :is(.sidebar, .conversation, .details)
   .avatar
-  * {
+  :is(.avatar-character, .avatar-body, .avatar-gaze, .avatar-eye, .avatar-halo, .avatar-prop) {
   animation-play-state: paused !important;
 }
 

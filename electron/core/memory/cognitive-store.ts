@@ -41,16 +41,24 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 /** What the history index holds of a message; its position is kept apart, so moving it does not re-index it. */
 const historyStamp = (status: string | null | undefined, content: string, scope?: string | null) =>
   hash(`${scope ? scope + ':' : ''}${status || ''}:${content}`);
+/** An indexed message, and what its stamp was made from, so an unchanged text is not hashed again. */
+interface IndexedMessage {
+  stamp: string;
+  seq: number;
+  of?: { status?: string; content: string; scope: string | null };
+}
 export const normalizedFact = (text: string) => text.trim().replace(/\s+/g, ' ');
 export class CognitiveStore {
   readonly db: DatabaseSync;
   /** Long-term memory: facts, episodes, their history and index. */
   readonly items: MemoryStore;
-  private synced = new Map<string, { stamp: string; seq: number }>();
+  private synced = new Map<string, IndexedMessage>();
+  /** The rows of each message in the text indexes, which can only be found by reading a whole index. Read when needed. */
+  private indexRows?: Record<'text' | 'words', Map<string, number>>;
   constructor(readonly store: Store) {
     mkdirSync(store.dir, { recursive: true });
     this.db = new DatabaseSync(join(store.dir, 'cognition.sqlite'));
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+    this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY,bot_id TEXT NOT NULL,run_id TEXT,seq INTEGER NOT NULL,role TEXT NOT NULL,tool TEXT,status TEXT,content TEXT NOT NULL,stamp TEXT NOT NULL);
       CREATE VIRTUAL TABLE IF NOT EXISTS history_fts USING fts5(id UNINDEXED,bot_id UNINDEXED,text,tokenize='trigram');
@@ -103,12 +111,7 @@ export class CognitiveStore {
         throw error;
       }
     }
-    for (const row of this.db.prepare('SELECT id,seq,stamp FROM history').all() as Array<{
-      id: string;
-      seq: number;
-      stamp: string;
-    }>)
-      this.synced.set(row.id, { stamp: row.stamp, seq: row.seq });
+    this.readSynced();
     for (const bot of store.data.bots)
       if (!this.get(`memory-migrated:${bot.id}`)) {
         // Only a Bot from before memory_facts holds its memories solely in state.json. A Bot created since then
@@ -397,16 +400,42 @@ export class CognitiveStore {
     });
     return entries;
   }
+  private readSynced() {
+    this.synced.clear();
+    this.indexRows = undefined;
+    for (const row of this.db.prepare('SELECT id,seq,stamp FROM history').all() as Array<{
+      id: string;
+      seq: number;
+      stamp: string;
+    }>)
+      this.synced.set(row.id, { stamp: row.stamp, seq: row.seq });
+  }
+  private rowsById(table: 'history_fts' | 'history_words') {
+    const rows = this.db.prepare(`SELECT rowid,id FROM ${table}`).all() as Array<{ rowid: number; id: string }>;
+    return new Map(rows.map((row) => [row.id, row.rowid]));
+  }
   syncHistory(botId?: string) {
     const upsert = this.db.prepare(
       'INSERT INTO history(id,bot_id,run_id,seq,role,tool,status,content,stamp,scope) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET seq=excluded.seq,status=excluded.status,content=excluded.content,stamp=excluded.stamp,scope=excluded.scope',
     );
     const move = this.db.prepare('UPDATE history SET seq=? WHERE id=?'),
-      remove = this.db.prepare('DELETE FROM history_fts WHERE id=?'),
+      removeText = this.db.prepare('DELETE FROM history_fts WHERE rowid=?'),
       insert = this.db.prepare('INSERT INTO history_fts VALUES(?,?,?)'),
-      removeWords = this.db.prepare('DELETE FROM history_words WHERE id=?'),
+      removeWords = this.db.prepare('DELETE FROM history_words WHERE rowid=?'),
       insertWords = this.db.prepare('INSERT INTO history_words VALUES(?,?,?)'),
       deleteHistory = this.db.prepare('DELETE FROM history WHERE id=?');
+    const unindex = (id: string) => {
+      const rows = (this.indexRows ??= { text: this.rowsById('history_fts'), words: this.rowsById('history_words') });
+      for (const [index, statement] of [
+        [rows.text, removeText],
+        [rows.words, removeWords],
+      ] as const) {
+        const row = index.get(id);
+        if (row === undefined) continue;
+        statement.run(row);
+        index.delete(id);
+      }
+    };
     // The JSON store is authoritative: migration can move group runs out of private history.
     const entries = this.historyEntries(botId),
       current = new Set(entries.map((entry) => entry.message.id));
@@ -421,15 +450,17 @@ export class CognitiveStore {
       for (const { id } of indexed)
         if (!current.has(id)) {
           deleteHistory.run(id);
-          remove.run(id);
-          removeWords.run(id);
+          unindex(id);
           this.synced.delete(id);
         }
       for (const id of current) if (!indexedIds.has(id)) this.synced.delete(id);
       for (const { message, seq, scope } of entries) {
-        const stamp = historyStamp(message.status, message.content, scope),
-          known = this.synced.get(message.id);
+        const known = this.synced.get(message.id),
+          of = known?.of,
+          same = of && of.content === message.content && of.status === message.status && of.scope === scope,
+          stamp = same ? known!.stamp : historyStamp(message.status, message.content, scope);
         if (known?.stamp === stamp) {
+          if (!same) known.of = { status: message.status, content: message.content, scope };
           if (known.seq !== seq) {
             move.run(seq, message.id);
             known.seq = seq;
@@ -448,21 +479,31 @@ export class CognitiveStore {
           stamp,
           scope,
         );
-        remove.run(message.id);
-        insert.run(
+        if (indexedIds.has(message.id)) unindex(message.id);
+        const text = insert.run(
           message.id,
           message.botId,
           `${message.tool || ''}\n${message.role === 'tool' ? resultDigest(message.content, 4000) : message.content}`,
         );
-        removeWords.run(message.id);
-        if ((message.role === 'user' || message.role === 'assistant') && message.content)
-          insertWords.run(message.id, message.botId, searchTokens(message.content.slice(0, 2000)).join(' '));
-        this.synced.set(message.id, { stamp, seq });
+        this.indexRows?.text.set(message.id, Number(text.lastInsertRowid));
+        if ((message.role === 'user' || message.role === 'assistant') && message.content) {
+          const words = insertWords.run(
+            message.id,
+            message.botId,
+            searchTokens(message.content.slice(0, 2000)).join(' '),
+          );
+          this.indexRows?.words.set(message.id, Number(words.lastInsertRowid));
+        }
+        this.synced.set(message.id, {
+          stamp,
+          seq,
+          of: { status: message.status, content: message.content, scope },
+        });
       }
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');
-      this.synced.clear();
+      this.readSynced();
       throw error;
     }
   }
@@ -798,6 +839,7 @@ export class CognitiveStore {
       .run(randomUUID(), runId, botId, task, model, input ?? null, output ?? null, estimated, new Date().toISOString());
   }
   clearBot(botId: string) {
+    this.indexRows = undefined;
     this.db.exec('BEGIN');
     try {
       for (const table of [

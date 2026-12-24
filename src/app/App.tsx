@@ -1,4 +1,5 @@
 import './conversation-chrome.css';
+import { usePageState } from '../ui/page-state';
 import './shell.css';
 // Import order below decides the order of the bundled stylesheets (the cascade), so keep it when editing.
 import { usePreviewWorkbench } from '../preview/PreviewWorkbench';
@@ -79,6 +80,7 @@ function AppContent() {
   const profile = useBotProfile();
   const [toast, setToast] = useToast();
   const { state, selected, setSelected } = useAppSnapshot(setToast);
+  usePageState('platform', state?.platform);
   useSpeechSettingsSync(state?.speech);
   useSpendingAlert(state?.spending, setToast);
   const [query, setQuery] = useState('');

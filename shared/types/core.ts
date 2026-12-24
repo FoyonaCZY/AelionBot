@@ -218,6 +218,11 @@ export interface ChatMessage {
   activity?: { label: string; detail?: string };
   /** What a successful file edit changed; display only, never sent to the model. */
   diff?: import('../chat/tool-diff').ToolDiff;
+  /**
+   * Set on the interface's copy of a finished step: its result, changed lines and long reasoning stayed in the main
+   * process (listedMessage in shared/state-sync.ts) until someone opens it (useFullMessages).
+   */
+  heldBack?: true;
   presentation?: 'progress' | 'answer' | 'error';
   mentions?: BotMention[];
   reasoning?: MessageReasoning;
@@ -888,6 +893,8 @@ export interface AelionAPI {
     path: string;
   }): Promise<import('../preview/web-preview').PreviewFileState | null>;
   readToolResult(input: { botId: string; messageId: string }): Promise<unknown>;
+  /** Messages in full, for the ones the state only lists (`heldBack`). Ids that no longer exist are left out. */
+  readMessages(ids: string[]): Promise<ChatMessage[]>;
   /** What the user and the Bots said in every chat (main chats, work sessions, groups) that matches `query`. */
   searchConversations(input: {
     query: string;

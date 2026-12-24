@@ -151,7 +151,11 @@ await build({
 });
 for (const file of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'])
   cpSync(`node_modules/onnxruntime-web/dist/${file}`, `dist-electron/embedding/${file}`);
-await viteBuild({ base: './', build: { outDir: 'dist' } });
+await viteBuild({
+  base: './',
+  // The page's content security policy does not load fonts from data: URLs, which is what small ones would become.
+  build: { outDir: 'dist', assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined) },
+});
 
 for (const folder of ['cmaps', 'standard_fonts', 'wasm'])
   cpSync(`node_modules/pdfjs-dist/${folder}`, `dist/pdf-assets/${folder}`, { recursive: true });

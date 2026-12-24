@@ -125,7 +125,7 @@ function MessageView({
   )
     return (
       <div className="message-row assistant reasoning-only" data-message-id={message.id}>
-        <MessageReasoning reasoning={message.reasoning} />
+        <MessageReasoning reasoning={message.reasoning} message={message} />
       </div>
     );
   const images = (message.attachments || []).filter((file) => file.image || file.mime.startsWith('image/')),
@@ -141,7 +141,7 @@ function MessageView({
         </div>
       )}
       <div className={`message-row ${message.role}`} data-message-id={message.id}>
-        {message.role === 'assistant' && <MessageReasoning reasoning={message.reasoning} />}
+        {message.role === 'assistant' && <MessageReasoning reasoning={message.reasoning} message={message} />}
         {!bare && <AttachmentList files={images} only="images" />}
         <MessageActions
           messageId={message.id}

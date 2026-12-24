@@ -92,6 +92,10 @@ export function registerChat(ctx: IpcContext) {
     );
   });
   handle('readToolResult', (input) => ctx.store.readToolResult(String(input?.botId), String(input?.messageId)));
+  handle('readMessages', (ids) => {
+    const wanted = new Set(Array.isArray(ids) ? ids.slice(0, 2000) : []);
+    return ctx.store.data.messages.filter((message) => wanted.has(message.id));
+  });
   handle('setBackgroundLearning', (enabled) => {
     if (typeof enabled !== 'boolean') throw new Error('无效设置');
     ctx.cognition.learning.setEnabled(enabled);

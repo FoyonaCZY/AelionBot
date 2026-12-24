@@ -29,10 +29,10 @@
   font: var(--weight-body) var(--text-control) / 1.5 var(--font-ui);
   -webkit-app-region: no-drag;
 }
-body:has(.app-shell[data-platform='darwin']) .fp-layer {
+body[data-platform='darwin'][data-platform] .fp-layer {
   --fp-caption: 0px;
 }
-body:has(.app-shell[data-platform='darwin']) .fp-layer.is-expanded {
+body[data-platform='darwin'][data-platform] .fp-layer.is-expanded {
   --fp-lights: 72px;
 }
 .fp-layer.is-expanded {
@@ -44,7 +44,7 @@ body:has(.app-shell[data-platform='darwin']) .fp-layer.is-expanded {
   top: 0;
   right: 0;
   bottom: 0;
-  left: var(--preview-chat-width, 344px);
+  left: var(--preview-chat-width);
   border-radius: var(--radius-xl) 0 0 var(--radius-xl);
   /* On the layer, not on the panel that clips itself to the corners: together they cost the panel its ClearType. */
   box-shadow:
@@ -113,8 +113,7 @@ body:has(.app-shell[data-platform='darwin']) .fp-layer.is-expanded {
   -webkit-app-region: no-drag;
 }
 /* A dialog over the panel has the whole window, the top edge included. */
-body:has(dialog[open], .modal-backdrop, .group-editor-layer, .scheduled-layer, .plugins-layer, .peer-chat-layer)
-  .fp-header {
+body[data-dialog][data-dialog] .fp-header {
   -webkit-app-region: no-drag;
 }
 /* Every plain button of the panel: header, dock, find bar and web row. */

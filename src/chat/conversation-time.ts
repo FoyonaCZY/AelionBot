@@ -10,6 +10,14 @@ export interface TimedMessage {
   reaction?: unknown;
   attachments?: unknown[];
 }
+/** Whether a message has anything to read, worked out once: a chat's labels are made again for every new message. */
+const readable = new WeakMap<TimedMessage, boolean>();
+function hasText(message: TimedMessage) {
+  let known = readable.get(message);
+  if (known === undefined) readable.set(message, (known = Boolean(readableContent(message.content || ''))));
+  return known;
+}
+const formats = new Map<string, Intl.DateTimeFormat>();
 const dateKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 export function conversationTimeLabels(messages: readonly TimedMessage[], now = new Date()) {
   const labels = new Map<string, string>();
@@ -20,7 +28,7 @@ export function conversationTimeLabels(messages: readonly TimedMessage[], now = 
       (message.role && !['user', 'assistant'].includes(message.role)) ||
       (message.kind && !['message', 'progress'].includes(message.kind)) ||
       ['running', 'cancelled'].includes(message.status || '') ||
-      (!readableContent(message.content || '') && !message.attachments?.length)
+      (!hasText(message) && !message.attachments?.length)
     )
       continue;
     const date = new Date(message.time);
@@ -44,12 +52,20 @@ export function formatConversationTime(value: string, now = new Date()) {
   if (dateKey(date) === dateKey(now)) return clock;
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   if (dateKey(date) === dateKey(yesterday)) return translate('昨天 {time}', { time: clock });
-  return new Intl.DateTimeFormat(currentLanguage(), {
-    year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(date);
+  const sameYear = date.getFullYear() === now.getFullYear(),
+    key = `${currentLanguage()}:${sameYear}`;
+  let format = formats.get(key);
+  if (!format)
+    formats.set(
+      key,
+      (format = new Intl.DateTimeFormat(currentLanguage(), {
+        year: sameYear ? undefined : 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      })),
+    );
+  return format.format(date);
 }

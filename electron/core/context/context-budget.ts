@@ -1,14 +1,13 @@
 import { TokenCountCache } from './token-count-cache';
 import { createHash, type Hash } from 'node:crypto';
-import { getEncoding } from 'js-tiktoken';
+import { countTokens } from './token-encoder';
 import { visibleImages } from '../../../shared/chat/model-images';
 import type { WireMessage } from '../../../shared/types/core';
 import type { ToolDefinition } from '../model/model';
 
-const encoding = getEncoding('o200k_base');
 // Provider usage still calibrates this unchanged tokenizer's exact local count. Room for every text of a few long
 // conversations: a count evicted here is counted again on the thread that also delivers input.
-const cache = new TokenCountCache((text) => encoding.encode(text, [], []).length, 131072);
+const cache = new TokenCountCache(countTokens, 131072);
 export const textTokens = (text: string) => cache.count(text);
 /** The texts a message is counted by: its content, its tool calls and its provider-native form. */
 const messageTexts = (message: WireMessage) =>

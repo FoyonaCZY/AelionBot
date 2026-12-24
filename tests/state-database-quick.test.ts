@@ -5,7 +5,12 @@ import { Store } from '../electron/core/storage/store';
 import { StateDatabase } from '../electron/core/storage/state-database';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const rows = (db: StateDatabase) => new Map((db as any).cached as Map<string, string>);
+const rows = (db: StateDatabase) =>
+  new Map(
+    ((db as any).db.prepare('SELECT key,value FROM parts ORDER BY key').all() as { key: string; value: string }[]).map(
+      (row) => [row.key, row.value],
+    ),
+  );
 function initial(): any {
   return {
     version: 1,
@@ -111,6 +116,27 @@ async function sweepFindsEdit(db: StateDatabase, data: any, stale: () => number,
   assert.equal(rows(db).get('["messages","id","m3"]'), JSON.stringify(data.messages[3]));
   void stale;
 }
+
+test('sweeps go on after the writes stop until they have been around every row', async (t) => {
+  const db = new StateDatabase(tempDir(t, 'aelion-quick-tour-')),
+    data = { ...initial(), messages: Array.from({ length: 500 }, (_, i) => ({ id: 'm' + i, content: 'text ' + i })) };
+  const found: string[] = [];
+  db.onStale = (entries) => {
+    found.push(...entries.map((entry) => (entry as { id: string }).id));
+    db.write(data, 'quick');
+  };
+  try {
+    db.write(data, 'quick');
+    db.write(data, 'quick');
+    // Past what the first sweep reaches; nothing is written after this.
+    data.messages[420].content = 'edited in place';
+    for (let i = 0; i < 220 && !found.length; i++) await wait(100);
+    assert.deepEqual(found, ['m420']);
+    assert.match(rows(db).get('["messages","id","m420"]')!, /edited in place/);
+  } finally {
+    db.close();
+  }
+});
 
 test('a deferred store writes an old message edited in place after the sweep finds it', async (t) => {
   const dir = tempDir(t, 'aelion-quick-store-'),

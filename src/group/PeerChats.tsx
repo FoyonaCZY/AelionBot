@@ -17,6 +17,7 @@ import { Icon } from '../ui/Icon';
 import { time } from '../ui/format';
 import { useSwitchMotion } from '../ui/motion';
 import { Presence } from '../ui/Presence';
+import { usePageState } from '../ui/page-state';
 import './peer-chats.css';
 import { StreamingReply } from '../chat/StreamingReply';
 import type { BotActivities } from '../bots/bot-activity';
@@ -540,6 +541,7 @@ export function PeerNotifications({
     from = bots.find((bot) => bot.id === exchange?.fromBotId),
     other = bots.find((bot) => bot.id === exchange?.toBotId);
   const failed = exchange && ['failed', 'cancelled', 'interrupted'].includes(exchange.status);
+  usePageState('peerNotice', Boolean(exchange && from) && 'open');
   return (
     <Presence>
       {exchange && from && (

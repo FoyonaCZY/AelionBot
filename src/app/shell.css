@@ -56,7 +56,7 @@
 :is(.modal-backdrop, .mcp-snippet-backdrop, .peer-chat-layer, .fp-unsaved-backdrop, .gg-dialog, .gp-dialog) {
   -webkit-app-region: no-drag;
 }
-body:has(.fp-panel[data-layout='expanded']) .window-drag-strip {
+body[data-preview='expanded'][data-preview] .window-drag-strip {
   display: none;
 }
 
@@ -175,7 +175,7 @@ body:has(.fp-panel[data-layout='expanded']) .window-drag-strip {
 
 /* ---------- Conversation header: the Bot's chip in the middle, actions at the end, the messages fading out under
    both. It shares its 60 px band, and so its centre line, with the macOS traffic lights and the sidebar's buttons. */
-body:not(:has(.fp-panel[data-layout='docked'])) .app-shell > .conversation > .chat-header {
+body:not([data-preview='docked'][data-preview]) .app-shell > .conversation > .chat-header {
   position: absolute;
   z-index: 6;
   top: 0;
@@ -195,7 +195,7 @@ body:not(:has(.fp-panel[data-layout='docked'])) .app-shell > .conversation > .ch
   border: 0;
   background: linear-gradient(var(--conversation-edge) 70%, transparent);
 }
-body:not(:has(.fp-panel[data-layout='docked'])) .app-shell > .conversation > .messages {
+body:not([data-preview='docked'][data-preview]) .app-shell > .conversation > .messages {
   padding-top: 68px;
 }
 .chat-heading {
@@ -206,7 +206,7 @@ body:not(:has(.fp-panel[data-layout='docked'])) .app-shell > .conversation > .me
   max-width: min(100%, 360px);
   gap: 2px;
 }
-body:not(:has(.fp-panel[data-layout='docked'])) :is(.chat-heading, .chat-header > .bot-heading) {
+body:not([data-preview='docked'][data-preview]) :is(.chat-heading, .chat-header > .bot-heading) {
   padding: 6px 18px 6px 6px;
   /* The actions weigh down the right end of the band, so the chip stands a little left of its axis to look centred. */
   translate: calc(min(48px, 4vw) * -1) 0;
@@ -285,7 +285,7 @@ body:not(:has(.fp-panel[data-layout='docked'])) :is(.chat-heading, .chat-header 
 }
 
 /* ---------- Composer: one pill that grows with the text; tools share its line while there is room ---------- */
-body:not(:has(.fp-panel[data-layout='docked'])) .floating-composer .composer {
+body:not([data-preview='docked'][data-preview]) .floating-composer .composer {
   position: relative;
   display: flex;
   flex-wrap: wrap;
@@ -297,14 +297,14 @@ body:not(:has(.fp-panel[data-layout='docked'])) .floating-composer .composer {
   background: var(--surface-float);
   box-shadow: var(--elev-2);
 }
-body:not(:has(.fp-panel[data-layout='docked'])) .floating-composer .composer > * {
+body:not([data-preview='docked'][data-preview]) .floating-composer .composer > * {
   flex: 0 0 100%;
   min-width: 0;
 }
-body:not(:has(.fp-panel[data-layout='docked'])) .floating-composer :is(.composer-bottom, .composer-tools) {
+body:not([data-preview='docked'][data-preview]) .floating-composer :is(.composer-bottom, .composer-tools) {
   display: contents;
 }
-body:not(:has(.fp-panel[data-layout='docked'])) .floating-composer .composer .composer-editor {
+body:not([data-preview='docked'][data-preview]) .floating-composer .composer .composer-editor {
   order: 2;
   flex: 1 1 260px;
   /* One line of text is exactly as tall as the buttons beside it, on the same centre line (line-height: typography.css). */

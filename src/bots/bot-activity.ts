@@ -19,10 +19,10 @@ export function botActivities(
     if (!reply.runId || activeRuns.get(reply.runId) === reply.botId) activity[reply.botId] = 'thinking';
   for (const group of state.groups?.rooms || [])
     for (const member of group.activities || []) activity[member.botId] = 'thinking';
-  for (const message of state.messages)
+  for (const message of activeRuns.size ? state.messages : [])
     if (
-      message.role === 'tool' &&
       message.status === 'running' &&
+      message.role === 'tool' &&
       message.runId &&
       activeRuns.get(message.runId) === message.botId
     )

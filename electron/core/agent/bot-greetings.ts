@@ -2,6 +2,7 @@ import { conversationIdentityPrompt } from '../../../shared/chat/user-profile';
 import { soulPromptBudget } from '../../../shared/chat/bot-soul';
 import { assistantMessage, type ModelClient } from '../model/model';
 import type { Store } from '../storage/store';
+import { historyLength } from '../storage/lazy-histories';
 import { randomUUID } from 'node:crypto';
 import { ReplyStreams } from './reply-streams';
 
@@ -25,7 +26,7 @@ export class BotGreetings {
     return (
       this.store.data.bots.some((bot) => bot.id === botId) &&
       !this.isRunning(botId) &&
-      !(this.store.data.conversations[botId] || []).length &&
+      !historyLength(this.store.data.conversations, botId) &&
       !this.store.data.messages.some((message) => message.botId === botId && message.role !== 'event')
     );
   }

@@ -36,6 +36,9 @@ python -m unittest discover -s tests -p bundled_skill_helpers_test.py   # 需要
 - 材质在 `src/styles/materials.css`：侧栏和窗口边缘带当前 Bot 的淡色，对话区是左侧圆角的一层，标签、分段、列表行的选中块是同一个会滑动的元素。新的标签行或列表把容器类名加进该文件的名单，再用 `aria-pressed`/`aria-selected` 标出当前项即可，不自己画选中背景。平时可见的元素不加 `backdrop-filter`，承载文字的面要有不透明底色，否则周围文字会失去 ClearType；只有弹窗后面的遮罩层做模糊。
 - 设置页用 `SettingsWindow.tsx` 和 `settings.css` 里的公共件：`SettingsSection`、`SettingsSearch`、`SettingsEmpty`、`.settings-toolbar`、`.settings-filters`、`.settings-card`、`.settings-badge`。页面样式表先于 `settings.css`、`controls.css` 加载，同优先级会被它们盖掉且没有提示；公共规则写成 `:where()` 降低优先级，页面规则至少多一个类名，改完看一眼实际渲染。
 - 预览（`src/preview/`）：标签页由 `FilePreviewContext` 管理，打开或切换文件时面板不重建，草稿留在面板里。查看器自己的控件用 `PreviewToolbar` 放进底部浮条；网页是盖在应用上面的原生视图，它的控件放 `place="bar"` 那一行。Ctrl+F 用 `usePreviewFind`（整页在 DOM 里的用 `useTextFind`）接入；文件在磁盘上变化时原地刷新，旧内容通过 `before` 传给查看器标出改动。按圆角裁切的面板不要同时带阴影，表格里钉住的单元格不要自己裁切，否则文字会失去 ClearType。
+- 样式表不要在 `body`、`.app-shell`、`.conversation` 这类大容器上用 `:has()`：页面任何变化（包括按下鼠标）都会让整页样式重算一遍。需要按“开着什么”改样式时，由组件用 `usePageState`（`src/ui/page-state.ts`）写到 `body` 的属性上。会随拖动或逐帧变化的 CSS 变量，用 `@property` 声明为不继承，只写在用到它的元素上。
+- 模型历史（`store.data.conversations`、`peerContexts`、`groupContexts`）用到才从数据库读，闲置几分钟后放掉。按 scope 取用照常，不要用 `Object.values`、`Object.entries` 或展开运算遍历它们，复制用 `copyHistories`。
+- 界面收到的已结束步骤不含正文（`heldBack`，见 `shared/state-sync.ts` 的 `listedMessage`），展开时用 `useFullMessages` 读取；界面代码要用到某个工具的结果时，先看它是否会被省略。每次状态更新都要跑的计算不要遍历全部消息，按会话取用 `messagesByConversation`。
 - 界面文案的 key 就是简体中文原文（`shared/i18n`）。新增或修改中文文案，要同步更新 `shared/i18n/locales/en.ts` 和 `zh-TW.ts`。
 - knip 会检查未使用的文件、导出和依赖，删掉功能时把对应导出一起清理掉。
 - 测试共用 `tests/helpers.ts`。等待异步结果用轮询，不用固定 sleep；不要写扫描源码文本的测试。

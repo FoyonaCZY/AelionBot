@@ -85,6 +85,7 @@ import { Cognition } from './core/memory/cognition';
 import { MemoryAdmin } from './core/memory/memory-admin';
 import { LocalEmbedder } from './core/memory/memory-embedder';
 import { compactOnce } from './core/memory/memory-maintenance';
+import { releaseMemoryWhenIdle } from './core/app/idle-memory';
 import { KnowledgeService, WorkerIndexRunner } from './core/knowledge/knowledge-service';
 import { VaultStore } from './core/vault/vault-store';
 import { VaultService } from './core/vault/vault-service';
@@ -675,6 +676,11 @@ async function initialize() {
     }
   };
   watchEventLoop((source, ms) => slow?.(source, ms));
+  releaseMemoryWhenIdle({
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    hidden: () => !window || window.isDestroyed() || !window.isVisible() || window.isMinimized(),
+    busy: () => store.data.runs.some((run) => run.status === 'running'),
+  });
   host = new HostComputer(
     {
       imagePreview,
@@ -729,7 +735,7 @@ async function initialize() {
     () => new RunPolicy(store).settings(),
     (record) => {
       record.runId ||= store.data.runs.find((run) => run.botId === record.botId && run.status === 'running')?.id;
-      (store.data.modelUsage ||= []).push(record);
+      store.recordUsage(record);
       spending.record(record);
       store.journal('model.usage', record);
       store.save();
@@ -740,7 +746,7 @@ async function initialize() {
     { config: () => providers.approvalConfig(), key: () => providers.approvalKey() },
     () => new RunPolicy(store).settings(),
     (record) => {
-      (store.data.modelUsage ||= []).push(record);
+      store.recordUsage(record);
       spending.record(record);
       store.journal('model.usage', record);
       store.save();
@@ -1199,12 +1205,7 @@ async function initialize() {
         const ids = new Set<string>();
         for (const message of [...store.data.messages, ...store.data.peerMessages, ...store.data.groupRunMessages])
           if (message.screenshotId) ids.add(message.screenshotId);
-        for (const history of [
-          ...Object.values(store.data.conversations),
-          ...Object.values(store.data.peerContexts),
-          ...Object.values(store.data.groupContexts),
-        ])
-          for (const message of history) for (const image of message.images || []) ids.add(image.id);
+        for (const id of store.historyImageIds()) ids.add(id);
         return ids;
       },
     ),
