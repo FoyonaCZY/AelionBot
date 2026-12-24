@@ -1,5 +1,6 @@
 import { usePreviewWorkbench, type PreviewChatInput } from './PreviewWorkbench';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { AttachmentScope } from '../../shared/types/attachment-types';
 import type { PreviewItem } from './FilePreviewContext';
 import type { PreviewFeedbackInput } from '../../shared/preview/preview-feedback';
@@ -47,10 +48,14 @@ export function PreviewFeedback({
   captureState,
   registerSend,
   onSent,
-  composer = true,
+  place,
 }: {
-  /** False when a conversation composer sits beside the preview; the pins show there, and text is typed there. */
-  composer?: boolean;
+  /**
+   * Where the question box is, in a preview that fills the window: floating at the foot of the file, or in the header
+   * for a web page, which nothing can float over, and a video, whose own controls are at the foot. Undefined when a
+   * conversation composer sits beside the preview; the pins show there, and text is typed there.
+   */
+  place?: 'float' | 'header';
   scope: AttachmentScope;
   item: PreviewItem;
   panel: { current: HTMLElement | null };
@@ -72,8 +77,12 @@ export function PreviewFeedback({
     [pending, setPending] = useState(false),
     [status, setStatus] = useState(''),
     [failed, setFailed] = useState(false);
-  const wrapper = useRef<HTMLDivElement>(null),
-    input = useRef<HTMLTextAreaElement>(null),
+  const composer = Boolean(place),
+    [host, setHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    setHost(place ? panel.current?.querySelector<HTMLElement>(`.fp-ask[data-place='${place}']`) || null : null);
+  }, [place, panel]);
+  const input = useRef<HTMLTextAreaElement>(null),
     lock = useRef(false),
     attempt = useRef<{ key: string; id: string } | undefined>(undefined);
   const text = drafts[item.id] || '',
@@ -84,27 +93,14 @@ export function PreviewFeedback({
     const node = input.current;
     if (node) {
       node.style.height = '0px';
-      node.style.height = Math.min(108, Math.max(28, node.scrollHeight)) + 'px';
+      node.style.height = Math.min(108, Math.max(22, node.scrollHeight)) + 'px';
     }
-  }, [text, item.id]);
+  }, [text, item.id, host]);
   useEffect(() => {
     setStatus('');
     setFailed(false);
     attempt.current = undefined;
   }, [item.id]);
-  useEffect(() => {
-    const node = wrapper.current,
-      layer = panel.current?.closest<HTMLElement>('.fp-layer');
-    if (!node || !layer) return;
-    const update = () => layer.style.setProperty('--fp-feedback-height', node.getBoundingClientRect().height + 'px');
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-      layer.style.removeProperty('--fp-feedback-height');
-    };
-  }, [panel]);
   useEffect(() => {
     if (!status || failed) return;
     const timer = setTimeout(() => setStatus(''), 4000);
@@ -216,7 +212,8 @@ export function PreviewFeedback({
       lock.current = false;
       setPending(false);
       onBusy(false);
-      if (composer) input.current?.focus({ preventScroll: true });
+      // Once the panel takes input again.
+      if (composer) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
     }
   };
   sendRef.current = (input) => send(input.text, input);
@@ -229,74 +226,92 @@ export function PreviewFeedback({
       b?.();
     };
   }, [workbench?.registerSender, registerSend, scope.kind, scope.id, item.id]);
-  return (
-    <div className={`fp-feedback-wrap ${composer ? '' : 'is-captions'}`} ref={wrapper} hidden={!composer && !failed}>
-      {status && (composer || failed) && (
-        <div className={`fp-feedback-status ${failed ? 'is-error' : ''}`} role={failed ? 'alert' : 'status'}>
-          {status}
-        </div>
-      )}
-      {composer && outgoing.length > 0 && (
-        <div className="fp-feedback-pins">
-          <PinChips
-            marks={annotations}
-            disabled={pending}
-            onSelect={(id) => onSelectAnnotation?.(id)}
-            onRemove={(id) => void onAnnotationsChange?.(annotations.filter((mark) => mark.id !== id))}
-          />
-        </div>
-      )}
-      {composer && (
-        <form
-          className="fp-feedback"
-          onSubmit={(event) => {
+  const says = status && (
+    <div className={`fp-feedback-status ${failed ? 'is-error' : ''}`} role={failed ? 'alert' : 'status'}>
+      {status}
+    </div>
+  );
+  const form = (
+    <form
+      className="fp-feedback"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+      aria-label={t('画布提问')}
+    >
+      <textarea
+        ref={input}
+        rows={1}
+        maxLength={12000}
+        value={text}
+        readOnly={pending}
+        aria-label={t('输入问题或修改意见')}
+        placeholder={
+          place === 'header' && status && !failed
+            ? status
+            : outgoing.length
+              ? t('补充说明，或直接发送评论…')
+              : t('输入问题或修改意见…')
+        }
+        onChange={(event) => setDrafts((value) => ({ ...value, [item.id]: event.target.value }))}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
             event.preventDefault();
             void send();
-          }}
-          aria-label={t('画布提问')}
-        >
-          <textarea
-            ref={input}
-            rows={1}
-            maxLength={12000}
-            value={text}
-            readOnly={pending}
-            aria-label={t('输入问题或修改意见')}
-            placeholder={outgoing.length ? t('补充说明，或直接发送评论…') : t('输入问题或修改意见…')}
-            onChange={(event) => setDrafts((value) => ({ ...value, [item.id]: event.target.value }))}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-                event.preventDefault();
-                void send();
-              }
-            }}
-          />
-          <button
-            type="submit"
-            disabled={pending || (!text.trim() && !pinsSay)}
-            aria-label={t('发送问题和截图')}
-            title={t('发送问题和截图')}
+          }
+        }}
+      />
+      <button
+        type="submit"
+        disabled={pending || (!text.trim() && !pinsSay)}
+        aria-label={t('发送问题和截图')}
+        title={t('发送问题和截图')}
+      >
+        {pending ? (
+          <span className="fp-feedback-spinner" />
+        ) : (
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
           >
-            {pending ? (
-              <span className="fp-feedback-spinner" />
-            ) : (
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 19V5m-6 6 6-6 6 6" />
-              </svg>
-            )}
-          </button>
-        </form>
-      )}
-    </div>
+            <path d="M12 19V5m-6 6 6-6 6 6" />
+          </svg>
+        )}
+      </button>
+    </form>
+  );
+  return (
+    <>
+      {host &&
+        createPortal(
+          place === 'float' ? (
+            <>
+              {says}
+              {outgoing.length > 0 && (
+                <PinChips
+                  marks={annotations}
+                  disabled={pending}
+                  onSelect={(id) => onSelectAnnotation?.(id)}
+                  onRemove={(id) => void onAnnotationsChange?.(annotations.filter((mark) => mark.id !== id))}
+                />
+              )}
+              {form}
+            </>
+          ) : (
+            form
+          ),
+          host,
+        )}
+      {/* What went wrong is said below the content where nothing can float over it. */}
+      {failed && place !== 'float' && <div className="fp-feedback-row">{says}</div>}
+    </>
   );
 }

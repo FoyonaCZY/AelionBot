@@ -108,7 +108,7 @@ body:has(.app-shell[data-platform='darwin']) .fp-layer.is-expanded {
   background: var(--pv-bg);
   -webkit-app-region: drag;
 }
-.fp-header > :is(button, .fp-tabs > *, .fp-mode, .fp-actions, .fp-file-controls-slot),
+.fp-header > :is(button, .fp-ask, .fp-mode, .fp-actions, .fp-file-controls-slot),
 .fp-header .fp-tab {
   -webkit-app-region: no-drag;
 }
@@ -359,21 +359,35 @@ body:has(dialog[open], .modal-backdrop, .group-editor-layer, .scheduled-layer, .
   display: none;
 }
 
-/* ---------- The dock: one capsule at the foot of the content for whatever this file can do ---------- */
-.fp-dock {
+/* ---------- The foot: the question box of a full-window preview, and beside it the dock ---------- */
+/* One line over the end of the file, or two where they do not fit; between and beside them the file can be clicked. */
+.fp-foot {
   position: absolute;
   z-index: 10;
+  right: 12px;
   bottom: 16px;
-  left: 50%;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.fp-foot > * {
+  pointer-events: auto;
+}
+/* The dock: one capsule for whatever this file can do. */
+.fp-dock {
   display: flex;
   align-items: center;
-  max-width: calc(100% - 24px);
+  flex: none;
+  max-width: 100%;
   height: 40px;
   padding: 0 6px;
   border-radius: var(--radius-pill);
   background: var(--surface-float);
   box-shadow: var(--elev-2);
-  translate: -50% 0;
 }
 @container fp-content (max-width: 640px) {
   .fp-dock {
@@ -477,7 +491,7 @@ body:has(dialog[open], .modal-backdrop, .group-editor-layer, .scheduled-layer, .
 }
 
 /* A video keeps its own controls at the foot, so the comment tools stand at the top. */
-.fp-content:has(.vp-stage, .vs-root) > .fp-dock {
+.fp-content:has(.vp-stage, .vs-root) > .fp-foot {
   top: 12px;
   bottom: auto;
 }
@@ -756,7 +770,7 @@ body:has(dialog[open], .modal-backdrop, .group-editor-layer, .scheduled-layer, .
 
 /* While a screenshot is taken for the Bot, only the content is in it. */
 .fp-layer[data-feedback-capture='true']
-  :is(.fp-dock, .fp-find, .fp-pick, .fp-notice, .fp-edit-banner, .fp-truncated, .fp-gallery) {
+  :is(.fp-foot, .fp-find, .fp-pick, .fp-notice, .fp-edit-banner, .fp-truncated, .fp-gallery) {
   visibility: hidden !important;
 }
 @media (max-width: 700px) {

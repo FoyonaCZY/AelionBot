@@ -1,38 +1,22 @@
-/* The question box of a preview that fills the window, where there is no chat beside it. It has a row of its own under
-   the content: a web page is drawn above the app, so nothing can float over it. */
-.fp-feedback-wrap {
-  flex: none;
-  padding: 8px 24px 14px;
-  background: var(--pv-stage);
-}
-.fp-feedback-wrap[hidden] {
-  display: none;
-}
-.fp-feedback-wrap > * {
-  max-width: 720px;
-  margin-inline: auto;
-}
-/* With the chat beside the preview only the outcome of a send shows here. */
-.fp-feedback-wrap.is-captions {
-  padding: 7px 14px;
-  border-top: 1px solid var(--pv-line);
-  background: var(--pv-bg);
-}
+/* The question box of a preview that fills the window, where there is no chat beside it. It takes no room from the
+   file: it floats at its foot beside the dock (.fp-foot in preview-shell.css), or stands in the header. */
 .fp-feedback {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 9px 10px 9px 18px;
-  border-radius: var(--radius-xl);
+  align-items: flex-end;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  padding: 5px 5px 5px 17px;
+  border-radius: 20px;
   background: var(--surface-float);
   box-shadow: var(--elev-2);
 }
 :root .fp-layer .fp-feedback textarea {
   display: block;
   flex: 1;
+  align-self: center;
   min-width: 0;
-  min-height: 24px;
+  min-height: 22px;
   max-height: 108px;
   margin: 0;
   padding: 0;
@@ -43,37 +27,44 @@
   box-shadow: none;
   outline: 0;
   color: var(--text-ink);
-  font: var(--weight-body) var(--text-control) / 24px var(--font-ui);
+  font: var(--weight-body) var(--text-small) / 22px var(--font-ui);
   resize: none;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 .fp-feedback textarea::placeholder {
+  overflow: hidden;
   color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.fp-feedback button {
+:root .fp-layer .fp-feedback button {
   display: grid;
   place-items: center;
-  align-self: flex-end;
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border-radius: 50%;
   background: light-dark(#1f1f21, #ececec);
   color: light-dark(#fff, #1b1b1d);
   transition: background-color var(--motion-fast);
 }
-.fp-feedback button:disabled {
+.fp-feedback button > svg {
+  width: 16px;
+  height: 16px;
+}
+:root .fp-layer .fp-feedback button:disabled {
   background: var(--pv-soft);
   color: var(--text-muted);
+  opacity: 1;
 }
 .fp-feedback button:focus-visible {
   outline: 2px solid var(--ctl-accent-ring);
   outline-offset: 2px;
 }
 .fp-feedback-spinner {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   border: 1.5px solid currentColor;
   border-top-color: transparent;
   border-radius: 50%;
@@ -87,26 +78,70 @@
   font-size: var(--text-caption);
   line-height: 1.6;
 }
-.fp-feedback-wrap:not(.is-captions) > .fp-feedback-status {
-  margin-bottom: 8px;
-  padding: 0 18px;
-}
 .fp-feedback-status.is-error {
   color: light-dark(#ae573f, #f2b29d);
 }
-.fp-feedback-pins {
-  margin-bottom: 8px;
+.fp-feedback-row {
+  flex: none;
+  padding: 7px 14px;
+  border-top: 1px solid var(--pv-line);
+  background: var(--pv-bg);
 }
-.fp-feedback-pins .composer-annotations {
+
+/* ---------- Floating at the foot ---------- */
+.fp-ask[data-place='float'] {
+  display: flex;
+  flex: 0 1 440px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 240px;
+}
+.fp-ask:empty {
+  display: none;
+}
+.fp-ask[data-place='float'] > .fp-feedback-status {
+  padding: 5px 13px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-float);
+  box-shadow: var(--elev-1);
+}
+.fp-ask .composer-annotations {
   max-height: 64px;
-  margin: 0 auto;
+  margin: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
-@media (max-width: 700px) {
-  .fp-feedback-wrap {
-    padding: 6px 12px 10px;
-  }
+.fp-ask .composer-annotation {
+  background: var(--surface-float);
+  box-shadow: var(--elev-1);
+}
+
+/* ---------- In the header ---------- */
+.fp-ask[data-place='header'] {
+  flex: 0 1 300px;
+  min-width: 96px;
+}
+.fp-ask[data-place='header'] > .fp-feedback {
+  align-items: center;
+  min-height: 30px;
+  height: 30px;
+  padding: 0 3px 0 13px;
+  border-radius: var(--radius-pill);
+  background: var(--pv-soft);
+  box-shadow: none;
+}
+:root .fp-layer .fp-ask[data-place='header'] textarea {
+  max-height: 22px;
+  font-size: var(--text-caption);
+}
+:root .fp-layer .fp-ask[data-place='header'] button {
+  width: 24px;
+  height: 24px;
+}
+.fp-ask[data-place='header'] button > svg {
+  width: 14px;
+  height: 14px;
 }
 @media (forced-colors: active) {
   .fp-feedback {

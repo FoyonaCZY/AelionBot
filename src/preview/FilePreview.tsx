@@ -119,7 +119,7 @@ export function FilePreview({
     return () => clearTimeout(timer);
   }, [notice]);
   const content = useRef<HTMLDivElement>(null);
-  useSwitchMotion(content, item.id, ':scope > :not(.fp-gallery,.fp-dock)', 'fade');
+  useSwitchMotion(content, item.id, ':scope > :not(.fp-gallery,.fp-foot)', 'fade');
   const [exportState, setExportState] = useState<CanvasExportState>(),
     exportInFlight = useRef(false);
   const [chatWidth, setChatWidth] = useState(() => {
@@ -406,6 +406,10 @@ export function FilePreview({
     ...(page ? [{ key: 'edit', label: t('编辑') }] : item.editor ? [{ key: 'source', label: t('编辑') }] : []),
     { key: 'annotate', label: t('评论') },
   ];
+  const kind = previewKind(item.name),
+    askAbove =
+      !draft?.editing &&
+      (page || item.id.startsWith('web:') || kind === '网页' || kind === '视频' || Boolean(item.videoProjectId));
   const pinCount = web ? web.state.annotations.length : fileAnnotations.length,
     // 选取 picks an element on a page, or a spot or region on a file; 画笔 draws.
     selectTool: AnnotationTool = page ? 'element' : 'rect';
@@ -1139,6 +1143,7 @@ export function FilePreview({
               onSelect={select}
               onClose={closeAt}
             />
+            <div className="fp-ask" data-place="header" />
             {/* A video project puts its own 预览 · 时间轴 · 批注 here. */}
             <div className="fp-file-controls-slot" />
             {!item.videoProjectId && (
@@ -1390,31 +1395,34 @@ export function FilePreview({
                 </div>
               )}
               {/* Everything about the file on screen: its viewer's controls, the comment tools, saving. */}
-              <div className="fp-dock">
-                <div className="fp-dock-slot" />
-                {!page && commentTools}
-                {/* A page saved from 编辑 also leaves a clean draft behind; it needs no second save button, so this
+              <div className="fp-foot">
+                <div className="fp-ask" data-place="float" />
+                <div className="fp-dock">
+                  <div className="fp-dock-slot" />
+                  {!page && commentTools}
+                  {/* A page saved from 编辑 also leaves a clean draft behind; it needs no second save button, so this
                     shows only with the source open or unsaved. */}
-                {draft && !draft.loading && draft.revision && (draft.editing || dirty) && (
-                  <div className="fp-tools fp-saving">
-                    <span className="fp-edit-indicator" data-unsaved={dirty || undefined}>
-                      {draft.saving ? t('保存中…') : dirty ? t('未保存修改') : t('已保存')}
-                    </span>
-                    <button type="button" disabled={draft.saving} onClick={() => void edits.save(item.id, true)}>
-                      {t('另存为')}
-                    </button>
-                    {item.editor?.write && (
-                      <button
-                        type="button"
-                        className="fp-primary"
-                        disabled={!dirty || draft.saving}
-                        onClick={() => void edits.save(item.id)}
-                      >
-                        {t('保存修改')}
+                  {draft && !draft.loading && draft.revision && (draft.editing || dirty) && (
+                    <div className="fp-tools fp-saving">
+                      <span className="fp-edit-indicator" data-unsaved={dirty || undefined}>
+                        {draft.saving ? t('保存中…') : dirty ? t('未保存修改') : t('已保存')}
+                      </span>
+                      <button type="button" disabled={draft.saving} onClick={() => void edits.save(item.id, true)}>
+                        {t('另存为')}
                       </button>
-                    )}
-                  </div>
-                )}
+                      {item.editor?.write && (
+                        <button
+                          type="button"
+                          className="fp-primary"
+                          disabled={!dirty || draft.saving}
+                          onClick={() => void edits.save(item.id)}
+                        >
+                          {t('保存修改')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
               {(notice || edits.notice) && (
                 <div className="fp-notice" role="status">
@@ -1436,7 +1444,7 @@ export function FilePreview({
                 onAnnotationsChange={setAnnotations}
                 captureState={captureAnnotations}
                 registerSend={registerFeedbackSend}
-                composer={modal}
+                place={!modal ? undefined : askAbove ? 'header' : 'float'}
                 onSent={(pins) => {
                   if (!web || !pins.length) return;
                   // Kept to compare with once the Bot has answered.
