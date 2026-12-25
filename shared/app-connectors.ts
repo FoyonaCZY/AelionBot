@@ -371,6 +371,14 @@ export const APP_CONNECTORS: AppConnector[] = [
     'https://docs.mcp.cloudflare.com/mcp',
     'none',
   ),
+  app(
+    'health-vietnam',
+    'Health Vietnam',
+    '搜索医学指南、WHO 亚太临床营养计算器与医疗职业信息',
+    'reference',
+    'https://healthvietnam.com/mcp',
+    'none',
+  ),
 ];
 
 /** The same address however it was written: case of the host and a trailing slash do not matter. */

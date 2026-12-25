@@ -2902,6 +2902,8 @@ export const en: Record<string, string> = {
   搜索微软官方文档和代码示例: 'Search Microsoft docs and code samples',
   '搜索 AWS 官方文档和区域信息': 'Search AWS docs and regional availability',
   '搜索 Cloudflare 官方文档': 'Search Cloudflare docs',
+  '搜索医学指南、WHO 亚太临床营养计算器与医疗职业信息':
+    'Search medical guides, WHO Asia-Pacific clinical & nutrition calculators, and healthcare jobs',
   评论: 'Comments',
   文件评论: 'File comments',
   对比上一版: 'Compare with previous version',
